@@ -17,9 +17,10 @@
 // +-8 cents, transient "ghost" partials from the same pitch set come and go,
 // and the master low-pass wanders 800 Hz - 2.5 kHz. Off-scale ghosts and
 // timed "dread" events (sinking partial, semitone cluster, tritone) were
-// tried and removed: too tense. Brown noise and muffled rain fade in and
-// out at random, quietly, independent of each other; the drone ducks up to
-// ~9 dB under them, following their fades.
+// tried and removed: too tense. Brown noise, muffled rain and an industrial
+// fan with a bad bearing fade in and out at random, quietly, independent of
+// each other; the drone ducks under them, 6 dB per layer up to ~9 dB,
+// following their fades.
 //
 // Stereo: decorrelated above 120 Hz, mono below.
 //
@@ -59,6 +60,36 @@
     } ! 2;
     var hiss = BPF.ar(PinkNoise.ar(1 ! 2), 1200, 1.5) * 0.3;
     Out.ar(out, (drops * 4 + hiss) * env * db.dbamp);
+}));
+
+// industrial fan, bad bearing: 50 Hz induction motor hum, blade-pass air,
+// a per-turn knock that skips and judders, and an outer-race grind
+~defs = ~defs.add(SynthDef(\fan, { |out = 0, db = -47, atk = 60, rel = 60, gate = 1|
+    var env = EnvGen.kr(Env.asr(atk, 1, rel, \sin), gate, doneAction: 2);
+    // 4-pole induction motor on 50 Hz: ~1440 rpm with slip, wandering
+    var rot = 24 * LFNoise2.kr(0.1).range(0.99, 1.01);
+    // magnetostriction hum at twice mains
+    var hum = (SinOsc.ar(100) + (SinOsc.ar(200) * 0.3) + (SinOsc.ar(300) * 0.1)) * 0.04;
+    // air: 5 blades pulse the turbulence at blade pass
+    var air = LPF.ar(PinkNoise.ar(1 ! 2), 700) * (1 + (0.35 * SinOsc.ar(rot * 5)));
+    // bad bearing: a knock once per turn, sometimes skipped, stuttering
+    // at 4-8 Hz, with spells every few seconds where it catches worse
+    var catch = LFNoise2.kr(0.2).range(0, 1).squared;
+    var judder = LFNoise1.kr(LFNoise1.kr(0.3).range(4, 8)).range(0.2, 1);
+    var knocks = {
+        var t = CoinGate.ar(0.5 + (0.4 * catch), Impulse.ar(rot));
+        // a dull thud: short low-passed noise burst, not a one-sample
+        // impulse (which rang Ringz as a digital click, heard as crackle)
+        var burst = Decay2.ar(t * TRand.ar(0.3, 1, t), 0.002, 0.03)
+            * LPF.ar(WhiteNoise.ar, 600);
+        var hit = burst * judder * (0.3 + catch);
+        (Ringz.ar(hit, 180, 0.08) + (Ringz.ar(hit, 420, 0.04) * 0.5)) * 0.5
+    } ! 2;
+    // outer race defect grind at ~3.5x shaft, amplitude-modulated per turn
+    var grind = BPF.ar(WhiteNoise.ar(1 ! 2), rot * 3.5, 0.2)
+        * (0.5 + (0.5 * SinOsc.ar(rot))) * (0.3 + catch);
+    var sig = hum + (air * 0.3) + (knocks * 0.15) + (grind * 0.6);
+    Out.ar(out, sig * env * db.dbamp);
 }));
 
 // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
@@ -150,8 +181,9 @@
 
     // background layer, now and then: 2-15 min off, slow fade in, 1-5 min
     // hold, slow fade out. db sits each layer ~12 dB under the partials
-    // (raw RMS measured: brown -5 dB, rain -36 dB; master adds 39 dB)
-    [[\brown, -67], [\rain, -34]].do { |layer|
+    // (raw RMS measured: brown -5 dB, rain -36 dB, fan -25 dB; master adds
+    // 39 dB)
+    [[\brown, -67], [\rain, -34], [\fan, -47]].do { |layer|
         ~fork.(Routine {
             loop {
                 var fade = rrand(30.0, 90.0);

@@ -29,7 +29,8 @@ cat >"$scd" <<'SCD'
 // and the master low-pass wanders 800 Hz - 2.5 kHz. Off-scale ghosts and
 // timed "dread" events (sinking partial, semitone cluster, tritone) were
 // tried and removed: too tense. Brown noise and muffled rain fade in and
-// out at random, quietly, independent of each other.
+// out at random, quietly, independent of each other; the drone ducks up to
+// ~9 dB under them, following their fades.
 //
 // Stereo: decorrelated above 120 Hz, mono below.
 (
@@ -66,8 +67,14 @@ s.waitForBoot {
 
     // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
     // +4 dB more after the 0.4x bandwidth cut below
-    SynthDef(\master, { |in, out = 0, level = 39, mix = 0.25, gain = 1|
-        var dry = In.ar(in, 2) * level.dbamp;
+    SynthDef(\master, { |in, win, out = 0, level = 39, mix = 0.25, gain = 1|
+        var weather = In.ar(win, 2);
+        // duck the drone 6 dB per weather layer at full level, lagged so it
+        // follows the slow fades. One layer is ~ -71 dB RMS per channel (see
+        // ~weather); summing two decorrelated channels adds 3 dB
+        var layers = (weather.squared.sum.lag(3).sqrt / -68.dbamp).clip(0, 1.5);
+        var duck = (layers * -6).dbamp.lag(15);
+        var dry = ((In.ar(in, 2) * duck) + weather) * level.dbamp;
         var wet = [
             GVerb.ar(dry[0], roomsize: 80, revtime: 8, damping: 0.7, inputbw: 0.3,
                 drylevel: 0, earlyreflevel: 0.1, taillevel: 1)[0],
@@ -89,7 +96,8 @@ s.waitForBoot {
     s.sync;
 
     ~bus = Bus.audio(s, 2);
-    ~master = Synth.tail(s, \master, [\in, ~bus]);
+    ~wbus = Bus.audio(s, 2);
+    ~master = Synth.tail(s, \master, [\in, ~bus, \win, ~wbus]);
 
     // measured: centre Hz, peak level dB rel. strongest, -3 dB bandwidth Hz.
     // Bandwidths are used at 0.4x: the long-term measurement includes the
@@ -145,7 +153,7 @@ s.waitForBoot {
                 var fade = rrand(30.0, 90.0);
                 var x;
                 rrand(120.0, 900.0).wait;
-                x = Synth(def, [\out, ~bus, \db, db, \atk, fade, \rel, fade]);
+                x = Synth(def, [\out, ~wbus, \db, db, \atk, fade, \rel, fade]);
                 (fade + rrand(60.0, 300.0)).wait;
                 x.set(\gate, 0);
                 fade.wait;

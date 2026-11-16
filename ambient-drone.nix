@@ -1,11 +1,9 @@
 # Generative ambient drone (ambient-drone.scd). `ambient-drone` plays it until
 # Ctrl+C; `ambient-drone <file.opus>` renders 2 h to that file.
-# nixpkgs' supercollider is linux-only (meta.platforms, stable and unstable),
-# so on darwin sclang comes from the official app bundle instead.
+# On darwin sclang comes from the official app bundle (../supercollider-app.nix).
 {
-  _7zz,
+  callPackage,
   coreutils,
-  fetchurl,
   ffmpeg-headless,
   lib,
   opus-tools,
@@ -16,25 +14,7 @@
 }:
 
 let
-  supercolliderApp = stdenvNoCC.mkDerivation rec {
-    pname = "supercollider-app";
-    version = "3.14.1";
-    src = fetchurl {
-      url = "https://github.com/supercollider/supercollider/releases/download/Version-${version}/SuperCollider-${version}-macOS-universal.dmg";
-      hash = "sha256-7SZLMnUtJ/yG5QbdCn6zbefBnrznPD/fLtVRT4xz8C4=";
-    };
-    nativeBuildInputs = [ _7zz ];
-    unpackPhase = ''
-      7zz x -bso0 -bsp0 $src
-    '';
-    installPhase = ''
-      mkdir -p $out/Applications
-      cp -R SuperCollider/SuperCollider.app $out/Applications/
-    '';
-    # leave the signed bundle untouched: stripping or patching breaks its
-    # code signature
-    dontFixup = true;
-  };
+  supercolliderApp = callPackage ../supercollider-app.nix { };
 in
 writeShellApplication {
   name = "ambient-drone";

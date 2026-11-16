@@ -1,14 +1,17 @@
-# Generative ambient drone (ambient-drone.scd), run with sclang until Ctrl+C.
+# Generative ambient drone (ambient-drone.scd). `ambient-drone` plays it until
+# Ctrl+C; `ambient-drone <file.opus>` renders 2 h to that file.
 # nixpkgs' supercollider is linux-only (meta.platforms, stable and unstable),
 # so on darwin sclang comes from the official app bundle instead.
 {
   _7zz,
+  coreutils,
   fetchurl,
   lib,
-  makeWrapper,
+  opus-tools,
   pipewire,
   stdenvNoCC,
   supercollider,
+  writeShellApplication,
 }:
 
 let
@@ -32,34 +35,48 @@ let
     dontFixup = true;
   };
 in
-stdenvNoCC.mkDerivation {
-  pname = "ambient-drone";
-  version = "1";
-  src = ./ambient-drone.scd;
-  dontUnpack = true;
-  nativeBuildInputs = [ makeWrapper ];
-  installPhase = ''
-    install -Dm644 $src $out/share/ambient-drone/ambient-drone.scd
-  ''
-  + (
-    if stdenvNoCC.isDarwin then
-      # plays through CoreAudio's default output. No QT_QPA_PLATFORM: the
-      # bundle ships only the cocoa platform plugin
-      ''
-        makeWrapper ${supercolliderApp}/Applications/SuperCollider.app/Contents/MacOS/sclang $out/bin/ambient-drone \
-          --add-flags $out/share/ambient-drone/ambient-drone.scd
-      ''
-    else
-      # scsynth talks JACK; pw-jack points it at PipeWire. sclang is a Qt
-      # build, offscreen lets it start without a display (SSH, tty). sclang
-      # boots scsynth from PATH ("exec: scsynth: not found" without it); the
-      # darwin bundle finds its own
-      ''
-        makeWrapper ${pipewire.jack}/bin/pw-jack $out/bin/ambient-drone \
-          --set QT_QPA_PLATFORM offscreen \
-          --prefix PATH : ${supercollider}/bin \
-          --add-flags "${supercollider}/bin/sclang $out/share/ambient-drone/ambient-drone.scd"
-      ''
-  );
+writeShellApplication {
+  name = "ambient-drone";
+  # coreutils: GNU mktemp on darwin too. On linux sclang boots scsynth from
+  # PATH ("exec: scsynth: not found" without it); the darwin bundle finds its
+  # own
+  runtimeInputs = [
+    coreutils
+    opus-tools
+  ]
+  ++ lib.optionals stdenvNoCC.isLinux [
+    pipewire.jack
+    supercollider
+  ];
+  text =
+    (
+      if stdenvNoCC.isDarwin then
+        # plays through CoreAudio's default output. No QT_QPA_PLATFORM: the
+        # bundle ships only the cocoa platform plugin
+        ''
+          sclang=${supercolliderApp}/Applications/SuperCollider.app/Contents/MacOS/sclang
+          play=()
+        ''
+      else
+        # scsynth talks JACK; pw-jack points it at PipeWire. sclang is a Qt
+        # build, offscreen lets it start without a display (SSH, tty)
+        ''
+          export QT_QPA_PLATFORM=offscreen
+          sclang=sclang
+          play=(pw-jack)
+        ''
+    )
+    + ''
+      if [ $# -eq 0 ]; then
+          exec "''${play[@]}" "$sclang" ${./ambient-drone.scd}
+      fi
+
+      # NRT renders FLAC, then opusenc converts. The temp file sits beside the
+      # output: 2 h of 24-bit stereo FLAC is ~0.7 GB, too much for a tmpfs /tmp
+      flac=$(mktemp --suffix=.flac -p "$(dirname "$1")")
+      trap 'rm -f "$flac"' EXIT
+      "$sclang" ${./ambient-drone.scd} "$flac"
+      opusenc --quiet --bitrate 128 "$flac" "$1"
+    '';
   meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;
 }

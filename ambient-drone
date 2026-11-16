@@ -1,0 +1,124 @@
+#!/usr/bin/env nix-shell
+#!nix-shell -i bash -p supercollider pipewire.jack
+# Generative ambient drone in SuperCollider, played through PipeWire's JACK
+# layer. Runs until Ctrl+C. Linux only (pw-jack).
+set -e
+
+# sclang needs a real file: it reads the length first, so a pipe or
+# process substitution fails with "Primitive '_FileLength' failed"
+scd=$(mktemp --suffix=.scd)
+trap 'rm -f "$scd"' EXIT
+cat >"$scd" <<'SCD'
+// Generative ambient piece, resynthesised from analysis of a 61 min
+// Paulstretch-style stretch of a startup sound.
+//
+// Paulstretch randomises phase per FFT bin, so each partial of the source
+// becomes narrowband noise (measured 50 ms envelope CV 0.69, i.e. noise, not
+// a tone) 0.3-8 Hz wide. Each partial then swells 30-60 dB on its own
+// schedule (inter-partial envelope correlation median 0.17), slower in the
+// bass (~10-20 min) than the top (~1-2 min). An earlier version built this
+// from chord blocks of oscillators and sounded like a funeral organ: every
+// note started and stopped together with a stable pitch.
+//
+// So: one long-lived synth per measured partial, white noise through a
+// Resonz at the measured centre and bandwidth, independent noise per channel
+// (reference L/R correlation 0.05), each with its own slow random swell.
+//
+// Entropy on top, so no two runs or stretches match: every partial drifts
+// +-8 cents, transient "ghost" partials from the same pitch set come and go,
+// and the master low-pass wanders 800 Hz - 2.5 kHz. Off-scale ghosts and
+// timed "dread" events (sinking partial, semitone cluster, tritone) were
+// tried and removed: too tense.
+//
+// Stereo: decorrelated above 120 Hz, mono below.
+(
+s.waitForBoot {
+    SynthDef(\partial, { |out = 0, freq = 65.5, bw = 0.55, db = 0, rate = 0.002, gate = 1,
+        atk = 30, rel = 20, drift = 0.08|
+        var env = EnvGen.kr(Env.asr(atk, 1, rel), gate, doneAction: 2);
+        var f = freq * LFNoise2.kr(rate).range(drift.neg, drift).midiratio;
+        // Resonz has unity gain at centre, so the output PSD peak tracks `db`
+        // directly, matching the measured spectrum peaks
+        var sig = Resonz.ar(WhiteNoise.ar(1 ! 2), f, bw / f);
+        var swell = LFNoise2.kr(rate).range(-30, 0).dbamp;
+        Out.ar(out, sig * env * db.dbamp * swell);
+    }).add;
+
+    // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
+    // +4 dB more after the 0.4x bandwidth cut below
+    SynthDef(\master, { |in, out = 0, level = 39, mix = 0.25, gain = 1|
+        var dry = In.ar(in, 2) * level.dbamp;
+        var wet = [
+            GVerb.ar(dry[0], roomsize: 80, revtime: 8, damping: 0.7, inputbw: 0.3,
+                drylevel: 0, earlyreflevel: 0.1, taillevel: 1)[0],
+            GVerb.ar(dry[1], roomsize: 80, revtime: 8, damping: 0.7, inputbw: 0.3,
+                drylevel: 0, earlyreflevel: 0.1, taillevel: 1)[1],
+        ];
+        var sig = HPF.ar((dry * (1 - mix)) + (wet * mix), 20);
+        sig = LPF.ar(sig, LFNoise2.kr(1 / 240).exprange(800, 2500));
+        // capture was 1-4 dB light below 120 Hz vs the reference, plus more bass asked for
+        sig = BLowShelf.ar(sig, 120, 1, 4);
+        // mono below 120 Hz: per-ear random bass feels like head pressure on
+        // headphones. Cascaded Butterworths = Linkwitz-Riley 4, which sums
+        // flat; sqrt(0.5) keeps the power of the decorrelated sum.
+        sig = (LPF.ar(LPF.ar(sig, 120), 120).sum * 0.5.sqrt)
+            + HPF.ar(HPF.ar(sig, 120), 120);
+        Out.ar(out, Limiter.ar(sig * gain.lag(20), 0.9));
+    }).add;
+
+    s.sync;
+
+    ~bus = Bus.audio(s, 2);
+    ~master = Synth.tail(s, \master, [\in, ~bus]);
+
+    // measured: centre Hz, peak level dB rel. strongest, -3 dB bandwidth Hz.
+    // Bandwidths are used at 0.4x: the long-term measurement includes the
+    // source's pitch drift, and at full width the capture had 1.5-3x the
+    // reference's >2 Hz amplitude flutter, which sounded nervous
+    ~partials = [
+        [27.5, -12.4, 0.61], [32.7, -7.0, 0.24], [35.6, -9.8, 0.37],
+        [40.7, -22.3, 0.85], [48.8, -12.5, 0.73], [57.2, -14.4, 0.55],
+        [65.5, 0.0, 0.55], [73.8, -12.2, 1.40], [82.7, -7.5, 0.55],
+        [90.2, -21.9, 1.22], [98.3, -12.4, 3.30], [114.4, -21.7, 3.85],
+        [124.1, -7.8, 2.99], [146.8, -17.5, 4.03], [164.9, -14.0, 3.42],
+        [185.2, -11.1, 2.50], [196.0, -18.1, 4.64], [219.4, -13.0, 3.48],
+        [246.9, -7.2, 4.33], [294.6, -16.1, 4.39], [332.9, -17.9, 6.23],
+        [370.9, -9.2, 4.82], [393.9, -23.4, 5.68], [439.9, -15.6, 4.21],
+        [491.8, -12.7, 7.69], [588.0, -17.2, 7.45], [663.8, -22.3, 14.16],
+        [741.3, -14.5, 4.82], [992.2, -20.5, 6.41], [1481.7, -22.8, 7.87],
+    ];
+
+    ~synths = ~partials.collect { |p|
+        // measured swell periods by register; LFNoise2 picks a new target
+        // every 1/rate s, so a full rise and fall spans ~2/rate
+        var period = case
+            { p[0] < 100 } { rrand(600, 1300) }
+            { p[0] < 300 } { rrand(200, 700) }
+            { rrand(50, 150) };
+        Synth(\partial, [\out, ~bus, \freq, p[0], \db, p[1], \bw, p[2] * 0.4, \rate, 2 / period]);
+    };
+
+    // transient partial: fades in over 40% of its life, out over the last 40%
+    ~spawn = { |midi, db, life|
+        var f = midi.midicps;
+        var x = Synth(\partial, [\out, ~bus, \freq, f, \db, db, \bw, f * 0.006,
+            \rate, 2 / rrand(60, 200), \atk, life * 0.4, \rel, life * 0.4]);
+        SystemClock.sched(life * 0.6, { x.set(\gate, 0); nil });
+    };
+
+    // ghosts: the reference's pitch set over C, random octave
+    ~entropy = Routine {
+        var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
+        loop {
+            var oct = [1, 2, 3, 4, 5].wchoose([0.15, 0.3, 0.3, 0.15, 0.1]);
+            ~spawn.(pcs.choose + (12 * (oct + 1)), rrand(-22.0, -12.0), rrand(60.0, 300.0));
+            rrand(40.0, 150.0).wait;
+        };
+    }.play;
+};
+)
+SCD
+
+# sclang is a Qt build; offscreen lets it start without a display (SSH, tty)
+export QT_QPA_PLATFORM=offscreen
+pw-jack sclang "$scd"

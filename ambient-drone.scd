@@ -1,14 +1,3 @@
-#!/usr/bin/env nix-shell
-#!nix-shell -i bash -p supercollider pipewire.jack
-# Generative ambient drone in SuperCollider, played through PipeWire's JACK
-# layer. Runs until Ctrl+C. Linux only (pw-jack).
-set -e
-
-# sclang needs a real file: it reads the length first, so a pipe or
-# process substitution fails with "Primitive '_FileLength' failed"
-scd=$(mktemp --suffix=.scd)
-trap 'rm -f "$scd"' EXIT
-cat >"$scd" <<'SCD'
 // Generative ambient piece, resynthesised from analysis of a 61 min
 // Paulstretch-style stretch of a startup sound.
 //
@@ -164,8 +153,3 @@ s.waitForBoot {
     ~weather.(\rain, -34);
 };
 )
-SCD
-
-# sclang is a Qt build; offscreen lets it start without a display (SSH, tty)
-export QT_QPA_PLATFORM=offscreen
-pw-jack sclang "$scd"

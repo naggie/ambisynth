@@ -63,9 +63,14 @@
 // between its first version (0: partials swelling -30 to 0 dB, upper
 // partials silent, darker low-pass, ~4 dB quieter) and the fuller one
 // measured against the reference (1). One shared bus, so it moves as one;
-// all-full sounded too full on all the time
+// all-full sounded too full on all the time. Starts full, then alternates
+// holds of 5-15 min with sine fades of 3-9 min to a new random level; levels
+// past 0 and 1 clip, so the ends come up often. LFNoise2 drifted with no
+// steady spells and fades could run past 9 min
 ~defs = ~defs.add(SynthDef(\fullness, { |out = 0|
-    Out.kr(out, LFNoise2.kr(1 / 900).range(-0.2, 1.2).clip(0, 1));
+    var level = Dseq([1, 1, Dstutter(2, Dwhite(-0.2, 1.2))]);
+    var dur = Dseq([Dwhite(300, 900, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 900, 1)], inf)]);
+    Out.kr(out, DemandEnvGen.kr(level, dur, 3).clip(0, 1));
 }));
 
 ~defs = ~defs.add(SynthDef(\partial, { |out = 0, dbus = 0, abus = 0, fbus = 0, upper = 0, freq = 65.5, bw = 0.55, db = 0,

@@ -29,18 +29,20 @@
 // Dread (0 calm, the default, to 1) is a live control, set with an OSC
 // /dread <float> to sclang's port while playing. On the server, through a
 // control bus smoothed over 20 s, it widens partial drift (+-8 -> +-40
-// cents) and bandwidth (0.4x -> 1.0x measured: the nervous flutter), doubles
+// cents, plus a random per-partial detune up to +-70 from 0.7) and
+// bandwidth (0.4x -> 1.0x measured: the nervous flutter), doubles
 // swell rates, drops the partials 14 dB, opens the master low-pass, makes
 // the fan louder and its bearing catch worse, and fades out the rain,
-// the wash and the clinks. In
-// the routines, read at each decision, it brings in off-scale ghosts (0 -> 40%) and shortens the gaps between ghosts and
-// background layers. Above 0 it also fires the removed "dread" events and a
-// distant emergency alert, by chance, every 15-40 s; above 0.2 a Geiger
-// counter ticks, at full level, busier with dread. Further up the scale
-// come a heartbeat (0.3), a 10-100 Hz rumble (0.3), metal groans (0.3),
-// tape wow on everything (0.3), quiet falling chords after the darksky.io background (0.4), and finally
-// the signal degrading (0.8). Shortwave radio (static, tuning whistles,
-// beeps) was tried and removed.
+// the wash and the clinks. In the routines, read at each decision, it
+// brings in off-scale ghosts (0 -> 40%) and shortens the gaps between
+// ghosts and background layers. Above 0 it also fires the removed "dread"
+// events and a distant emergency alert, by chance, every 15-40 s. Further
+// up the scale come a heartbeat (0.3), a 10-100 Hz rumble (0.3), metal
+// groans (0.3), tape wow on everything (0.3), quiet falling chords after
+// the darksky.io background (0.4), and finally the signal degrading
+// (0.8). Tried and removed: shortwave radio (static, tuning whistles,
+// beeps), and a Geiger counter (ticks above 0.2, after darksky.io; as
+// pitched tinks, taps and counter-like noise bursts it never fit).
 //
 // Events, after Peep (Gilfix and Couch, LISA 2000): an OSC /sound <name>
 // plays a short industrial sound by name, a random variant each time:
@@ -64,7 +66,10 @@
     var activity = In.kr(abus).lag(10);
     var r = rate * (1 + dread);
     var d = drift * (1 + (4 * dread));
-    var f = freq * LFNoise2.kr(r).range(d.neg, d).midiratio * Line.kr(1, glide, glideTime);
+    // from dread 0.7, each partial also goes out of tune by its own random
+    // amount, up to +-70 cents at 1, the amount itself wandering over ~20 s
+    var detune = Rand(-0.7, 0.7) * LFNoise2.kr(1 / 20).range(0.4, 1) * dread.linlin(0.7, 1, 0, 1);
+    var f = freq * (LFNoise2.kr(r).range(d.neg, d) + detune).midiratio * Line.kr(1, glide, glideTime);
     // Resonz has unity gain at centre, so the output PSD peak tracks `db`
     // directly, matching the measured spectrum peaks
     var widen = 1 + (1.5 * dread);
@@ -156,30 +161,6 @@
     // free once the tail has died
     Line.kr(0, 0, 10.5 + 45, doneAction: 2);
     Out.ar(out, sig * db.dbamp);
-}));
-
-// Geiger counter, after the darksky.io/learnmore background: ticks in
-// bursts (7-100 ms apart for 0.2-0.5 s, like a source passing close) over a
-// sparse base rate, ring near 1150 Hz. No fading: every tick is full level
-// and only the activity follows dread, unsmoothed: none up to 0.2, rising to
-// 6/s plus a burst every ~2.5 s at 1. Every tick is the same level into
-// the same small speaker, as from a real tube and driver: random level and
-// pan per tick sounded like a campfire. Tried and replaced: Ringz at
-// 3200/1150 Hz ringing 2.5-4 ms (pitched, a "tink"), then a soft low-passed
-// tap. db: ~ -10 dBFS peak through the master, as before (raw peak +5.4)
-~defs = ~defs.add(SynthDef(\geiger, { |out = 0, dbus = 0, db = -54|
-    var activity = In.kr(dbus).linlin(0.2, 1, 0, 1);
-    // Dust pulses are 0-1 high: normalise so each burst is a full one
-    var burst = Decay2.kr(Dust.kr(activity * 0.4) > 0, 0.05, 0.3);
-    var t = Dust.ar(activity * (6 + (150 * burst))) > 0;
-    // a ~2 ms noise burst around 3 kHz with a sharp edge, sometimes doubled
-    // 4-15 ms later (close counts), like a real counter's speaker
-    var dbl = CoinGate.ar(0.3, t);
-    var trig = t + DelayN.ar(dbl, 0.02, TRand.ar(0.004, 0.015, dbl));
-    var env = EnvGen.ar(Env.perc(0.0001, 0.002, 1, -6), trig);
-    var click = (BPF.ar(WhiteNoise.ar, 3000, 1.5) * env * 3)
-        + (HPF.ar(Decay2.ar(trig, 0.00005, 0.0006), 800) * 0.5);
-    Out.ar(out, Pan2.ar(click, 0.15) * db.dbamp);
 }));
 
 // rumble from dread 0.3, loud at 1: brown noise in 10-100 Hz and a 12-28
@@ -422,9 +403,9 @@
     // wanders 800 Hz - 2.5 kHz, opening to 1.5 - 5 kHz at full dread
     sig = LPF.ar(sig, LFNoise2.kr(1 / 240).range(0, 1).linexp(0, 1,
         800 * (1 + (0.875 * dread)), 2500 * (1 + dread)));
-    // Geiger ticks and events join after the low-pass and reverb: at 1-5.5
-    // kHz the wandering low-pass swallowed two thirds of the ticks (2.5/s
-    // direct, 0.9/s through it), and the reference ticks are dry
+    // events, clinks and the rumble join after the low-pass and reverb: at
+    // 1-5.5 kHz the wandering low-pass swallowed two thirds of the (since
+    // removed) Geiger ticks, 2.5/s direct, 0.9/s through it
     sig = sig + (In.ar(gin, 2) * level.dbamp);
     // capture was 1-4 dB light below 120 Hz vs the reference, plus more bass asked for
     sig = BLowShelf.ar(sig, 120, 1, 4);
@@ -499,7 +480,6 @@
     ~masterID = ~newID.();
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \dbus, dbus]);
 
-    ~emit.(['/s_new', \geiger, ~newID.(), 0, 0, \out, gbus, \dbus, dbus]);
     ~emit.(['/s_new', \rumble, ~newID.(), 0, 0, \out, gbus, \dbus, dbus]);
     ~emit.(['/s_new', \heart, ~newID.(), 0, 0, \out, bus, \dbus, dbus]);
 
@@ -549,15 +529,15 @@
 
     // distant emergency alert, by chance (p = dread squared) every 15-40 s,
     // so near full dread one is nearly always ringing out somewhere. Raw RMS
-    // -2.5 dB: -64 lands ~ -32 dBFS through the master. Varies in pitch
-    // (+-50 cents), length (whole, or cut after the first one or two bursts)
-    // and level
+    // -2.5 dB: -70 lands ~ -38 dBFS through the master (-68 to -62 was too
+    // loud). Varies in pitch (+-50 cents), length (whole, or cut after the
+    // first one or two bursts) and level
     ~fork.(Routine {
         loop {
             rrand(15.0, 40.0).wait;
             if(~dread.squared.coin) {
                 ~emit.(['/s_new', \eas, ~newID.(), 0, 0, \out, bus,
-                    \db, rrand(-68.0, -62.0), \detune, rrand(-0.5, 0.5),
+                    \db, rrand(-74.0, -68.0), \detune, rrand(-0.5, 0.5),
                     \frag, [10.5, 2.5, 4.0].choose]);
             };
         };

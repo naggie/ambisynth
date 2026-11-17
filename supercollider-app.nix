@@ -1,6 +1,7 @@
 # The official SuperCollider macOS app bundle. nixpkgs' supercollider is
 # linux-only (meta.platforms, stable and unstable), so the darwin builds of
-# ambient-drone and ambient-drone-interactive take sclang from here.
+# ambisynth-drone and ambisynth-drone-interactive (ambisynth/) take sclang
+# from here.
 {
   _7zz,
   fetchurl,

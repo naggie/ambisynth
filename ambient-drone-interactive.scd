@@ -712,7 +712,7 @@
 // a render running, set-dread and play-sound went to the render and did
 // nothing. A second copy of this script exits here instead
 if(thisProcess.openUDPPort(57130).not) {
-    "UDP port 57130 is taken: is ambient-drone-interactive already running?".error;
+    "UDP port 57130 is taken: is ambisynth-drone-interactive already running?".error;
     1.exit;
 };
 

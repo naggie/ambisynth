@@ -17,10 +17,11 @@
 // +-8 cents, transient "ghost" partials from the same pitch set come and go,
 // and the master low-pass wanders 800 Hz - 2.5 kHz. Off-scale ghosts and
 // timed "dread" events (sinking partial, semitone cluster, tritone) were
-// tried and removed: too tense. Brown noise, muffled rain and an industrial
-// fan with a bad bearing fade in and out at random, quietly, independent of
-// each other; the drone ducks under them, 6 dB per layer up to ~9 dB,
-// following their fades.
+// tried and removed: too tense. Brown noise, muffled rain, an industrial
+// fan with a bad bearing and a dishwasher's wash fade in and out at random,
+// quietly, independent of each other; the drone ducks under them, 6 dB per
+// layer up to ~9 dB, following their fades. Clusters of dishwasher clinks
+// come and go too.
 //
 // Stereo: decorrelated above 120 Hz, mono below.
 //
@@ -92,9 +93,41 @@
     Out.ar(out, sig * env * db.dbamp);
 }));
 
+// dishwasher, after theambientdishwasher.mp3: noise swelling as a spray arm
+// sweeps past, a 0.13-0.75 Hz wander (measured 0.2-1.5 Hz; that sounded too
+// fast), a low slosh, now and then a 4-7 Hz rattle. Channels mostly share
+// the noise (L/R correlation ~0.5): independent noise sounded too wide
+~defs = ~defs.add(SynthDef(\wash, { |out = 0, db = -50, atk = 60, rel = 60, gate = 1|
+    var env = EnvGen.kr(Env.asr(atk, 1, rel, \sin), gate, doneAction: 2);
+    var rate = LFNoise2.kr(1 / 40).exprange(0.13, 0.75);
+    var swish = SinOsc.kr(rate, [0, 0.5]).range(0, 1).squared;
+    var depth = LFNoise2.kr(1 / 30).range(0.3, 0.9);
+    var rattle = 1 + (LFNoise2.kr(1 / 20).range(-1, 1).max(0) * 0.6
+        * SinOsc.kr(LFNoise2.kr(1 / 10).range(4, 7)));
+    var n = (PinkNoise.ar ! 2) + PinkNoise.ar(0.5 ! 2);
+    var cf = LFNoise2.kr(1 / 25).exprange(900, 2500) * (1 + (0.3 * swish));
+    var sig = BPF.ar(n, cf, 1.2) + (0.3 * BPF.ar(n, cf * 2.2, 1.5))
+        + (0.5 * BPF.ar((BrownNoise.ar ! 2) + BrownNoise.ar(0.5 ! 2), 250, 1));
+    sig = LPF.ar(sig, 5000);
+    Out.ar(out, sig * env * (1 - (depth * (1 - swish))) * rattle * db.dbamp);
+}));
+
+// clink: cutlery or crockery, a noise burst (a one-sample impulse into Ringz
+// crackled, see the fan) ringing four inharmonic modes 30-150 ms
+~defs = ~defs.add(SynthDef(\clink, { |out = 0, db = -70, freq = 3000, ring = 0.08, pan = 0|
+    var exc = EnvGen.ar(Env.perc(0.0005, 0.004)) * WhiteNoise.ar(1);
+    var ratios = [1, 2.32, 4.25, 6.63];
+    var sig = Mix.fill(4, { |i|
+        Ringz.ar(exc, freq * ratios[i] * Rand(0.98, 1.02), ring * [1, 0.7, 0.5, 0.3][i])
+            * [1, 0.6, 0.4, 0.25][i] });
+    sig = Pan2.ar(HPF.ar(sig, 400) * 0.05, pan);
+    Line.kr(0, 0, ring + 2, doneAction: 2);
+    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.3, 0.4, 0.5) * db.dbamp);
+}));
+
 // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
 // +4 dB more after the 0.4x bandwidth cut below
-~defs = ~defs.add(SynthDef(\master, { |in, win, out = 0, level = 39, mix = 0.25, gain = 1|
+~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1|
     var weather = In.ar(win, 2);
     // duck the drone 6 dB per weather layer at full level, lagged so it
     // follows the slow fades. One layer is ~ -71 dB RMS per channel (see
@@ -110,6 +143,8 @@
     ];
     var sig = HPF.ar((dry * (1 - mix)) + (wet * mix), 20);
     sig = LPF.ar(sig, LFNoise2.kr(1 / 240).exprange(800, 2500));
+    // clinks join after the low-pass and reverb, which would swallow them
+    sig = sig + (In.ar(gin, 2) * level.dbamp);
     // capture was 1-4 dB light below 120 Hz vs the reference, plus more bass asked for
     sig = BLowShelf.ar(sig, 120, 1, 4);
     // mono below 120 Hz: per-ear random bass feels like head pressure on
@@ -147,10 +182,11 @@
 ~start = { |server|
     var bus = Bus.audio(server, 2).index;
     var wbus = Bus.audio(server, 2).index;
+    var gbus = Bus.audio(server, 2).index;
     var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
 
     ~masterID = ~newID.();
-    ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus]);
+    ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus]);
 
     ~partials.do { |p|
         // measured swell periods by register; LFNoise2 picks a new target
@@ -181,9 +217,9 @@
 
     // background layer, now and then: 2-15 min off, slow fade in, 1-5 min
     // hold, slow fade out. db sits each layer ~12 dB under the partials
-    // (raw RMS measured: brown -5 dB, rain -36 dB, fan -25 dB; master adds
-    // 39 dB)
-    [[\brown, -67], [\rain, -34], [\fan, -47]].do { |layer|
+    // (raw RMS measured: brown -5 dB, rain -36 dB, fan -25 dB, wash -21 dB;
+    // master adds 39 dB)
+    [[\brown, -67], [\rain, -34], [\fan, -47], [\wash, -50]].do { |layer|
         ~fork.(Routine {
             loop {
                 var fade = rrand(30.0, 90.0);
@@ -197,6 +233,24 @@
             };
         });
     };
+
+    // dishwasher clinks: clusters of 3-12 around one pitch, 0.1-0.6 s apart,
+    // 20 s - 4 min between. Measured clusters were mostly single clinks
+    // (2-126 s apart, median 6 s; 22 in 20 min), which sounded scattered.
+    // Into the post-low-pass bus, else the 800 Hz - 2.5 kHz low-pass eats
+    // them. db: target peak ~ -28 dBFS - 39 master - raw peak -12.6
+    ~fork.(Routine {
+        loop {
+            var f = exprand(1800, 4000);
+            exprand(20.0, 240.0).wait;
+            rrand(3, 12).do {
+                ~emit.(['/s_new', \clink, ~newID.(), 0, 0, \out, gbus,
+                    \freq, f * rrand(0.9, 1.1), \ring, exprand(0.03, 0.15),
+                    \pan, rrand(-0.8, 0.8), \db, rrand(-60.0, -54.0)]);
+                exprand(0.1, 0.6).wait;
+            };
+        };
+    });
 };
 
 if(thisProcess.argv.isEmpty) {

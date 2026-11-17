@@ -73,7 +73,14 @@
     Out.kr(out, DemandEnvGen.kr(level, dur, 3).clip(0, 1));
 }));
 
-~defs = ~defs.add(SynthDef(\partial, { |out = 0, dbus = 0, abus = 0, fbus = 0, upper = 0, freq = 65.5, bw = 0.55, db = 0,
+// chord swell: one group of partials (~chords) comes up together, then
+// goes back. Out.kr overwrites a control bus at its first write per block
+// and the value holds after the synth ends, so the envelope ends on 0
+~defs = ~defs.add(SynthDef(\chord, { |out = 0, atk = 120, hold = 60, rel = 150|
+    Out.kr(out, EnvGen.kr(Env([0, 1, 1, 0], [atk, hold, rel], \sin), doneAction: 2));
+}));
+
+~defs = ~defs.add(SynthDef(\partial, { |out = 0, dbus = 0, abus = 0, fbus = 0, upper = 0, cbus = 0, chord = 0, freq = 65.5, bw = 0.55, db = 0,
     rate = 0.002, gate = 1, atk = 30, rel = 20, drift = 0.08, glide = 1, glideTime = 60|
     var env = EnvGen.kr(Env.asr(atk, 1, rel), gate, doneAction: 2);
     var dread = In.kr(dbus).lag(20);
@@ -99,9 +106,11 @@
     // first: without it the 2.5x width ate most of the cut (measured -16.7
     // dBFS at 0, -18.1 at 1). Event activity takes up to 10 dB more
     // -5.5 dB at full holds the level at the reference's -18.7 dBFS RMS once
-    // the swell is shallower. Upper partials fade in with fullness
+    // the swell is shallower. Upper partials fade in with fullness. Chord
+    // swells add up to 9 dB, scaled by fullness (reference groups swing 6-11)
     var gain = ((upper * full) + (1 - upper))
-        * (db + full.linlin(0, 1, 0, -5.5) - (14 * dread) - (10 * activity)).dbamp;
+        * (db + full.linlin(0, 1, 0, -5.5) + (9 * full * chord * In.kr(cbus).min(1))
+            - (14 * dread) - (10 * activity)).dbamp;
     Out.ar(out, sig * env * gain * widen.sqrt.reciprocal * swell);
 }));
 
@@ -479,6 +488,20 @@
     [1232.0, -32.0, 10.0, 1], [1314.0, -29.0, 10.0, 1], [1568.0, -39.0, 10.0, 1],
     [1760.0, -34.0, 10.0, 1], [1972.0, -30.0, 10.0, 1], [1998.0, -33.0, 10.0, 1],
     [2215.0, -37.0, 10.0, 1], [2616.0, -38.0, 10.0, 1], [2968.0, -36.0, 10.0, 1],
+    // C#5 and A5: peaks in the reference missing here, heard mostly when
+    // their chord swells. Levels 7 dB under a per-minute max measure, as B4
+    // compares; widths assumed
+    [552.5, -30.0, 7.0, 1], [878.4, -26.0, 7.0, 1],
+];
+
+// chords: partials whose levels move together in the reference (per-minute
+// spectra, correlation-clustered, r 0.52-0.59, 9-11 dB swings). With each
+// partial swelling on its own the mix never changed chord; a group coming up
+// reads as a new chord over the C. Mid is B minor 9, upper D6/9, low A D E B
+~chords = [
+    [185.2, 219.4, 246.9, 294.6, 370.9, 439.9, 552.5],
+    [741.3, 878.4, 992.2, 1182.0, 1314.0, 1481.7],
+    [27.5, 57.2, 73.8, 82.7, 124.1, 164.9],
 ];
 
 
@@ -493,6 +516,7 @@
     var wbus = Bus.audio(server, 2).index;
     var gbus = Bus.audio(server, 2).index;
     var fbus = Bus.control(server, 1).index;
+    var cbus = Bus.control(server, 3).index;
     var dbus = Bus.control(server, 1).index;
     var abus = Bus.control(server, 1).index;
     var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
@@ -527,10 +551,21 @@
             { p[0] < 100 } { rrand(600, 1300) }
             { p[0] < 300 } { rrand(200, 700) }
             { rrand(50, 150) };
+        var g = ~chords.detectIndex { |c| c.includes(p[0]) };
         ~emit.(['/s_new', \partial, ~newID.(), 0, 0, \out, bus, \dbus, dbus, \abus, abus,
             \fbus, fbus, \upper, p[3] ? 0, \freq, p[0], \db, p[1], \bw, p[2] * 0.4,
-            \rate, 2 / period]);
+            \rate, 2 / period, \cbus, cbus + (g ? 0), \chord, g.notNil.binaryValue]);
     };
+
+    // chord swells every 4-15 min, one group at a time: 1-3 min up, 0.5-2
+    // min held, 1.5-4 min down (the reference's groups stay up 1-3 min)
+    ~fork.(Routine {
+        loop {
+            exprand(240.0, 900.0).wait;
+            ~emit.(['/s_new', \chord, ~newID.(), 0, 0, \out, cbus + 3.rand,
+                \atk, rrand(60.0, 180.0), \hold, rrand(30.0, 120.0), \rel, rrand(90.0, 240.0)]);
+        };
+    });
 
     // ghosts: the reference's pitch set over C, random octave; with dread,
     // up to 40% off-scale and up to 8x as often

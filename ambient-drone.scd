@@ -34,20 +34,31 @@
 // and collects the messages into a Score.
 (
 ~defs = [];
-~defs = ~defs.add(SynthDef(\partial, { |out = 0, freq = 65.5, bw = 0.55, db = 0, rate = 0.002, gate = 1,
-    atk = 30, rel = 20, drift = 0.08|
+// fullness, 0 to 1, wandering on its own over ~15-30 min: the drone moves
+// between its first version (0: partials swelling -30 to 0 dB, upper
+// partials silent, darker low-pass, ~4 dB quieter) and the fuller one
+// measured against the reference (1). One shared bus, so it moves as one;
+// all-full sounded too full on all the time
+~defs = ~defs.add(SynthDef(\fullness, { |out = 0|
+    Out.kr(out, LFNoise2.kr(1 / 900).range(-0.2, 1.2).clip(0, 1));
+}));
+
+~defs = ~defs.add(SynthDef(\partial, { |out = 0, fbus = 0, upper = 0, freq = 65.5, bw = 0.55, db = 0,
+    rate = 0.002, gate = 1, atk = 30, rel = 20, drift = 0.08|
     var env = EnvGen.kr(Env.asr(atk, 1, rel), gate, doneAction: 2);
     var f = freq * LFNoise2.kr(rate).range(drift.neg, drift).midiratio;
     // Resonz has unity gain at centre, so the output PSD peak tracks `db`
     // directly, matching the measured spectrum peaks
     var sig = Resonz.ar(WhiteNoise.ar(1 ! 2), f, bw / f);
-    // -10 to 0 dB: at -30 to 0 the strongest partials spent 18% of the time
-    // within 10 dB of full (reference 56%), the level lurched (1 s RMS std
-    // 6.0 dB vs 2.4) and the chord sounded thin
-    var swell = LFNoise2.kr(rate).range(-10, 0).dbamp;
-    // -5.5 dB holds the level at the reference's -18.7 dBFS RMS once the
-    // swell was made shallower
-    Out.ar(out, sig * env * (db - 5.5).dbamp * swell);
+    // -10 to 0 dB at full fullness: at -30 to 0 the strongest partials spent
+    // 18% of the time within 10 dB of full (reference 56%), the level lurched
+    // (1 s RMS std 6.0 dB vs 2.4) and the chord sounded thin
+    var full = In.kr(fbus);
+    var swell = LFNoise2.kr(rate).range(full.linlin(0, 1, -30, -10), 0).dbamp;
+    // -5.5 dB at full holds the level at the reference's -18.7 dBFS RMS once
+    // the swell is shallower. Upper partials fade in with fullness
+    var gain = ((upper * full) + (1 - upper)) * (db + full.linlin(0, 1, 0, -5.5)).dbamp;
+    Out.ar(out, sig * env * gain * swell);
 }));
 
 ~defs = ~defs.add(SynthDef(\brown, { |out = 0, db = -67, atk = 60, rel = 60, gate = 1|
@@ -165,7 +176,7 @@
 
 // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
 // +4 dB more after the 0.4x bandwidth cut below
-~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0|
+~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0|
     var weather = In.ar(win, 2);
     // layers: how many background layers are playing, set by their routines.
     // The drone drops 3 dB per layer, up to 6, lagged over their slow fades.
@@ -184,8 +195,10 @@
             drylevel: 0, earlyreflevel: 0.1, taillevel: 1)[1],
     ];
     var sig = HPF.ar((dry * (1 - mix)) + (wet * mix), 20);
-    // was 800 Hz - 2.5 kHz: 8-11 dB short of the reference at 1-4 kHz, dull
-    sig = LPF.ar(sig, LFNoise2.kr(1 / 240).exprange(1500, 5000));
+    // wanders 800 Hz - 2.5 kHz at fullness 0 (8-11 dB short of the reference
+    // at 1-4 kHz, dull) to 1.5 - 5 kHz at 1
+    sig = LPF.ar(sig, LFNoise2.kr(1 / 240).range(0, 1).linexp(0, 1,
+        In.kr(fbus).linlin(0, 1, 800, 1500), In.kr(fbus).linlin(0, 1, 2500, 5000)));
     // clinks join after the low-pass and reverb, which would swallow them
     sig = sig + (In.ar(gin, 2) * level.dbamp);
     // capture was 1-4 dB light below 120 Hz vs the reference, plus more bass asked for
@@ -216,11 +229,12 @@
     [741.3, -14.5, 4.82], [992.2, -20.5, 6.41], [1481.7, -22.8, 7.87],
     // the reference's peaks above 900 Hz, added later (levels 4 dB under a
     // 32k-point Welch measure, matching the two above; widths assumed): the
-    // render had 1-4 kHz 18 dB under the reference and sounded dull
-    [923.0, -34.0, 10.0], [1105.0, -30.0, 10.0], [1182.0, -31.0, 10.0],
-    [1232.0, -32.0, 10.0], [1314.0, -29.0, 10.0], [1568.0, -39.0, 10.0],
-    [1760.0, -34.0, 10.0], [1972.0, -30.0, 10.0], [1998.0, -33.0, 10.0],
-    [2215.0, -37.0, 10.0], [2616.0, -38.0, 10.0], [2968.0, -36.0, 10.0],
+    // render had 1-4 kHz 18 dB under the reference and sounded dull. The
+    // 1 marks them upper: they fade in with fullness
+    [923.0, -34.0, 10.0, 1], [1105.0, -30.0, 10.0, 1], [1182.0, -31.0, 10.0, 1],
+    [1232.0, -32.0, 10.0, 1], [1314.0, -29.0, 10.0, 1], [1568.0, -39.0, 10.0, 1],
+    [1760.0, -34.0, 10.0, 1], [1972.0, -30.0, 10.0, 1], [1998.0, -33.0, 10.0, 1],
+    [2215.0, -37.0, 10.0, 1], [2616.0, -38.0, 10.0, 1], [2968.0, -36.0, 10.0, 1],
 ];
 
 
@@ -233,11 +247,13 @@
     var bus = Bus.audio(server, 2).index;
     var wbus = Bus.audio(server, 2).index;
     var gbus = Bus.audio(server, 2).index;
+    var fbus = Bus.control(server, 1).index;
     var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
 
     ~masterID = ~newID.();
     ~layers = 0;
-    ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus]);
+    ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \fbus, fbus]);
+    ~emit.(['/s_new', \fullness, ~newID.(), 0, 0, \out, fbus]);
 
     ~partials.do { |p|
         // measured swell periods by register; LFNoise2 picks a new target
@@ -246,8 +262,8 @@
             { p[0] < 100 } { rrand(600, 1300) }
             { p[0] < 300 } { rrand(200, 700) }
             { rrand(50, 150) };
-        ~emit.(['/s_new', \partial, ~newID.(), 0, 0, \out, bus, \freq, p[0],
-            \db, p[1], \bw, p[2] * 0.4, \rate, 2 / period]);
+        ~emit.(['/s_new', \partial, ~newID.(), 0, 0, \out, bus, \fbus, fbus, \upper, p[3] ? 0,
+            \freq, p[0], \db, p[1], \bw, p[2] * 0.4, \rate, 2 / period]);
     };
 
     // ghosts: the reference's pitch set over C, random octave. Each fades in
@@ -258,7 +274,7 @@
             var f = (pcs.choose + (12 * (oct + 1))).midicps;
             var life = rrand(60.0, 300.0);
             var id = ~newID.();
-            ~emit.(['/s_new', \partial, id, 0, 0, \out, bus, \freq, f,
+            ~emit.(['/s_new', \partial, id, 0, 0, \out, bus, \fbus, fbus, \freq, f,
                 \db, rrand(-22.0, -12.0), \bw, f * 0.006, \rate, 2 / rrand(60, 200),
                 \atk, life * 0.4, \rel, life * 0.4]);
             ~fork.(Routine { (life * 0.6).wait; ~emit.(['/n_set', id, \gate, 0]) });
@@ -358,10 +374,15 @@ if(thisProcess.argv.isEmpty) {
         r = queue.pop;
         r.next !? { |delta| queue.put(~now + delta, r) };
     };
+    // the score file sits beside the output: recordNRT's default,
+    // /tmp/temp_oscscore<UniqueID>, is the same name in every fresh sclang,
+    // so two renders at once overwrote each other's score and one died
+    // part way ("terminate called without an active exception",
+    // "nextOSCPacket: invalid read of OSC packet")
     Score(score).recordNRT(
-        outputFilePath: path, sampleRate: 48000, headerFormat: "FLAC",
-        sampleFormat: "int24", options: options, duration: duration,
-        action: { |code| code.postln; code.exit }
+        oscFilePath: path ++ ".osc", outputFilePath: path, sampleRate: 48000,
+        headerFormat: "FLAC", sampleFormat: "int24", options: options, duration: duration,
+        action: { |code| File.delete(path ++ ".osc"); code.postln; code.exit }
     );
 };
 )

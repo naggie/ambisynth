@@ -22,6 +22,7 @@
 // quietly, independent of each other; the drone ducks under them, 6 dB per
 // layer up to ~9 dB, following their fades. Clusters of dishwasher clinks
 // come and go too.
+// Every 10-30 min the startup chord itself blooms, 20-30x slower.
 //
 // Stereo: decorrelated above 120 Hz, mono below.
 //
@@ -125,16 +126,51 @@
     Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.3, 0.4, 0.5) * db.dbamp);
 }));
 
+// bloom: the startup chord this piece is a stretch of (o98.wav, 7.9 s),
+// replayed 20-30x slower: each of its 15 strongest notes as narrowband
+// noise following its own measured envelope (dB rel. the loudest, 0.5 s
+// steps). Bass and middle swell first, the top (B5, F#6, A6) arrives late
+// and brightens it, then it fades from the top down
+~defs = ~defs.add(SynthDef(\bloom, { |out = 0, freq = 65, db = -33, stretch = 20|
+    var lv = NamedControl.kr(\lv, 0 ! 15);
+    var env = EnvGen.kr(Env([0] ++ lv.dbamp ++ [0], (0.5 * stretch) ! 16, \sin), doneAction: 2);
+    var f = freq * LFNoise2.kr(0.05).range(-0.05, 0.05).midiratio;
+    var sig = Resonz.ar(WhiteNoise.ar(1 ! 2), f, (1.5 + (f * 0.002)) / f);
+    Out.ar(out, sig * env * db.dbamp);
+}));
+
+// bloom notes: Hz, envelope dB per 0.5 s of the original
+~bloom = [
+    [65, [-26, -9, -3, -1, -7, -7, -1, -0, 0, -4, -10, -14, -17, -21, -31]],
+    [97, [-30, -20, -17, -8, -7, -7, -11, -7, -8, -12, -22, -22, -23, -31, -40]],
+    [130, [-24, -16, -13, -11, -11, -7, -12, -14, -16, -18, -18, -28, -31, -37, -44]],
+    [164, [-40, -27, -17, -16, -12, -12, -10, -18, -13, -16, -23, -23, -29, -33, -45]],
+    [196, [-35, -20, -15, -11, -10, -9, -11, -13, -12, -13, -18, -21, -31, -38, -46]],
+    [261, [-36, -25, -11, -9, -9, -12, -14, -9, -13, -15, -18, -21, -29, -47, -48]],
+    [293, [-39, -27, -14, -12, -11, -9, -5, -13, -13, -19, -20, -25, -41, -51, -49]],
+    [331, [-39, -19, -15, -9, -6, -4, -5, -10, -15, -14, -18, -24, -30, -40, -44]],
+    [393, [-36, -19, -18, -19, -15, -12, -11, -14, -14, -15, -20, -26, -26, -37, -44]],
+    [495, [-49, -29, -19, -9, -6, -4, -3, -7, -17, -16, -21, -27, -33, -40, -53]],
+    [587, [-44, -25, -22, -18, -15, -15, -10, -15, -16, -15, -20, -26, -28, -37, -41]],
+    [872, [-60, -27, -23, -27, -22, -17, -20, -21, -22, -20, -18, -23, -28, -35, -44]],
+    [985, [-49, -33, -25, -16, -12, -9, -7, -12, -14, -12, -12, -17, -25, -30, -40]],
+    [1475, [-60, -40, -28, -23, -19, -15, -19, -21, -19, -18, -15, -17, -25, -32, -40]],
+    [1755, [-53, -37, -30, -22, -20, -25, -25, -24, -28, -30, -30, -33, -36, -44, -53]],
+];
+
 // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
 // +4 dB more after the 0.4x bandwidth cut below
-~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1|
+~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1, space = 0|
     var weather = In.ar(win, 2);
     // duck the drone 6 dB per weather layer at full level, lagged so it
     // follows the slow fades. One layer is ~ -71 dB RMS per channel (see
     // ~start); summing two decorrelated channels adds 3 dB
     var layers = (weather.squared.sum.lag(3).sqrt / -68.dbamp).clip(0, 1.5);
     var duck = (layers * -6).dbamp.lag(15);
-    var dry = ((In.ar(in, 2) * duck) + weather) * level.dbamp;
+    // space: set by the bloom routine for the length of a bloom, the drone
+    // drops 4 dB to make room. A fixed, scheduled dip: the first, too loud
+    // bloom pumped the limiter and the whole drone sounded floppy
+    var dry = ((In.ar(in, 2) * duck * (space.lag(20) * -4).dbamp) + weather) * level.dbamp;
     var wet = [
         GVerb.ar(dry[0], roomsize: 80, revtime: 8, damping: 0.7, inputbw: 0.3,
             drylevel: 0, earlyreflevel: 0.1, taillevel: 1)[0],
@@ -233,6 +269,25 @@
             };
         });
     };
+
+    // bloom every 10-30 min. asOSCArgArray
+    // packs the envelope array into the message
+    ~fork.(Routine {
+        loop {
+            var stretch = rrand(20.0, 30.0);
+            // measured ~4 dB under the drone at its peak. -6 to -10 drove
+            // the limiter: 15 notes at once, each wider than a drone partial
+            // and without its -30 to 0 dB swell
+            var db = rrand(-35.0, -31.0);
+            exprand(600.0, 1800.0).wait;
+            ~bloom.do { |p|
+                ~emit.(['/s_new', \bloom, ~newID.(), 0, 0, \out, bus, \freq, p[0],
+                    \lv, p[1], \stretch, stretch, \db, db].asOSCArgArray);
+            };
+            ~emit.(['/n_set', ~masterID, \space, 1]);
+            ~fork.(Routine { (7 * stretch).wait; ~emit.(['/n_set', ~masterID, \space, 0]) });
+        };
+    });
 
     // dishwasher clinks: clusters of 3-12 around one pitch, 0.1-0.6 s apart,
     // 20 s - 4 min between. Measured clusters were mostly single clinks

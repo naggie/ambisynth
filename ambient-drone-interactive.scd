@@ -27,7 +27,7 @@
 // Stereo: decorrelated above 120 Hz, mono below.
 //
 // Dread (0 calm, the default, to 1) is a live control, set with an OSC
-// /dread <float> to sclang's port while playing. On the server, through a
+// /dread <float> to UDP port 57130 while playing. On the server, through a
 // control bus smoothed over 20 s, it widens partial drift (+-8 -> +-40
 // cents, plus a random per-partial detune up to +-70 from 0.7) and
 // bandwidth (0.4x -> 1.0x measured: the nervous flutter), doubles
@@ -665,6 +665,15 @@
             };
         };
     });
+};
+
+// commands arrive on a fixed port of our own. sclang's default, 57120, goes
+// to whichever sclang starts first and the next takes 57121, 57122...: with
+// a render running, set-dread and play-sound went to the render and did
+// nothing. A second copy of this script exits here instead
+if(thisProcess.openUDPPort(57130).not) {
+    "UDP port 57130 is taken: is ambient-drone-interactive already running?".error;
+    1.exit;
 };
 
 s.waitForBoot {

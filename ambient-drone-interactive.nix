@@ -6,8 +6,8 @@
 #   ambient-drone-interactive play-sound <name>  event: click, bonk, clang,
 #                                                screech, scrape, hiss, pop
 #   ambient-drone-interactive play-sound         list the sounds
-# The subcommands send OSC to the playing sclang on its default port, 57120,
-# which only accepts messages from localhost.
+# The subcommands send OSC to the playing sclang on its own port, 57130 (see
+# the .scd), which only accepts messages from localhost.
 # On darwin sclang comes from the official app bundle (../supercollider-app.nix).
 {
   callPackage,
@@ -57,7 +57,7 @@ writeShellApplication {
           exec "''${play[@]}" "$sclang" ${./ambient-drone-interactive.scd}
           ;;
       set-dread)
-          exec oscsend localhost 57120 /dread f "''${2:?usage: ambient-drone-interactive set-dread <0-1>}"
+          exec oscsend localhost 57130 /dread f "''${2:?usage: ambient-drone-interactive set-dread <0-1>}"
           ;;
       play-sound)
           if [ -z "''${2:-}" ]; then
@@ -66,7 +66,7 @@ writeShellApplication {
               sed -n '/~eventDb = (/,/);/s/^ *\([a-z]*\):.*/\1/p' ${./ambient-drone-interactive.scd}
               exit 0
           fi
-          exec oscsend localhost 57120 /sound s "$2"
+          exec oscsend localhost 57130 /sound s "$2"
           ;;
       *)
           echo "usage: ambient-drone-interactive [set-dread <0-1> | play-sound <name>]" >&2

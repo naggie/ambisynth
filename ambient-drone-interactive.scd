@@ -30,15 +30,15 @@
 // /dread <float> to sclang's port while playing. On the server, through a
 // control bus smoothed over 20 s, it widens partial drift (+-8 -> +-40
 // cents) and bandwidth (0.4x -> 1.0x measured: the nervous flutter), doubles
-// swell rates, drops the partials 8 dB, opens the master low-pass, makes
+// swell rates, drops the partials 14 dB, opens the master low-pass, makes
 // the fan louder and its bearing catch worse, and fades out the rain,
 // the wash and the clinks. In
 // the routines, read at each decision, it brings in off-scale ghosts (0 -> 40%) and shortens the gaps between ghosts and
 // background layers. Above 0 it also fires the removed "dread" events and a
 // distant emergency alert, by chance, every 15-40 s; above 0.2 a Geiger
 // counter ticks, at full level, busier with dread. Further up the scale
-// come a heartbeat (0.3), metal groans (0.3), tape wow on everything (0.3),
-// quiet falling chords after the darksky.io background (0.4), and finally
+// come a heartbeat (0.3), a 10-100 Hz rumble (0.3), metal groans (0.3),
+// tape wow on everything (0.3), quiet falling chords after the darksky.io background (0.4), and finally
 // the signal degrading (0.8). Shortwave radio (static, tuning whistles,
 // beeps) was tried and removed.
 //
@@ -70,11 +70,12 @@
     var widen = 1 + (1.5 * dread);
     var sig = Resonz.ar(WhiteNoise.ar(1 ! 2), f, bw * widen / f);
     var swell = LFNoise2.kr(r).range(-30, 0).dbamp;
-    // the drone backs off 8 dB at full dread, leaving room for the alarms.
+    // the drone backs off 14 dB at full dread (8 was not enough), leaving
+    // room for the alarms.
     // Band power grows with width, so widen.sqrt.reciprocal holds the level
     // first: without it the 2.5x width ate most of the cut (measured -16.7
     // dBFS at 0, -18.1 at 1). Event activity takes up to 10 dB more
-    Out.ar(out, sig * env * (db - (8 * dread) - (10 * activity)).dbamp * widen.sqrt.reciprocal * swell);
+    Out.ar(out, sig * env * (db - (14 * dread) - (10 * activity)).dbamp * widen.sqrt.reciprocal * swell);
 }));
 
 ~defs = ~defs.add(SynthDef(\brown, { |out = 0, db = -67, atk = 60, rel = 60, gate = 1|
@@ -161,18 +162,38 @@
 // bursts (7-100 ms apart for 0.2-0.5 s, like a source passing close) over a
 // sparse base rate, ring near 1150 Hz. No fading: every tick is full level
 // and only the activity follows dread, unsmoothed: none up to 0.2, rising to
-// 6/s plus a burst every ~2.5 s at 1. Every tick is the
-// same pulse into the same small speaker, as from a real tube and driver:
-// a noise burst per tick with random level and pan sounded like a campfire
-~defs = ~defs.add(SynthDef(\geiger, { |out = 0, dbus = 0, db = -46|
+// 6/s plus a burst every ~2.5 s at 1. Every tick is the same level into
+// the same small speaker, as from a real tube and driver: random level and
+// pan per tick sounded like a campfire. Tried and replaced: Ringz at
+// 3200/1150 Hz ringing 2.5-4 ms (pitched, a "tink"), then a soft low-passed
+// tap. db: ~ -10 dBFS peak through the master, as before (raw peak +5.4)
+~defs = ~defs.add(SynthDef(\geiger, { |out = 0, dbus = 0, db = -54|
     var activity = In.kr(dbus).linlin(0.2, 1, 0, 1);
     // Dust pulses are 0-1 high: normalise so each burst is a full one
     var burst = Decay2.kr(Dust.kr(activity * 0.4) > 0, 0.05, 0.3);
     var t = Dust.ar(activity * (6 + (150 * burst))) > 0;
-    var pulse = Decay2.ar(t, 0.00005, 0.0005);
-    var click = (Ringz.ar(pulse, 3200, 0.0025) * 0.3) + (Ringz.ar(pulse, 1150, 0.004) * 0.1)
-        + HPF.ar(pulse, 500);
+    // a ~2 ms noise burst around 3 kHz with a sharp edge, sometimes doubled
+    // 4-15 ms later (close counts), like a real counter's speaker
+    var dbl = CoinGate.ar(0.3, t);
+    var trig = t + DelayN.ar(dbl, 0.02, TRand.ar(0.004, 0.015, dbl));
+    var env = EnvGen.ar(Env.perc(0.0001, 0.002, 1, -6), trig);
+    var click = (BPF.ar(WhiteNoise.ar, 3000, 1.5) * env * 3)
+        + (HPF.ar(Decay2.ar(trig, 0.00005, 0.0006), 800) * 0.5);
     Out.ar(out, Pan2.ar(click, 0.15) * db.dbamp);
+}));
+
+// rumble from dread 0.3, loud at 1: brown noise in 10-100 Hz and a 12-28
+// Hz tone, both throbbing at 0.3-1.2 Hz, felt more than heard. Joins after
+// the master's 20 Hz high-pass (via the event bus), so its own 10 Hz one
+// sets the floor. db: ~ -18 dBFS RMS through the master at 1 (raw RMS -1.4
+// dB, + 39 master, + 4 low shelf); louder pumps the limiter (crest ~13 dB)
+~defs = ~defs.add(SynthDef(\rumble, { |out = 0, dbus = 0, db = -60|
+    var dread = In.kr(dbus).lag(20).linlin(0.3, 1, 0, 1);
+    var throb = SinOsc.kr(LFNoise2.kr(0.05).range(0.3, 1.2)).range(0.3, 1);
+    var noise = HPF.ar(LPF.ar(LPF.ar(BrownNoise.ar, 100), 100), 10) * 4;
+    var sub = SinOsc.ar(LFNoise2.kr(0.05).range(12, 28)) * 0.7;
+    var swell = LFNoise2.kr(1 / 8).range(0.4, 1);
+    Out.ar(out, ((noise + sub) * throb * swell * dread * db.dbamp) ! 2);
 }));
 
 // falling chord after the darksky.io background: inharmonic partials
@@ -479,6 +500,7 @@
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \dbus, dbus]);
 
     ~emit.(['/s_new', \geiger, ~newID.(), 0, 0, \out, gbus, \dbus, dbus]);
+    ~emit.(['/s_new', \rumble, ~newID.(), 0, 0, \out, gbus, \dbus, dbus]);
     ~emit.(['/s_new', \heart, ~newID.(), 0, 0, \out, bus, \dbus, dbus]);
 
     ~partials.do { |p|
@@ -644,15 +666,16 @@ s.waitForBoot {
     }, '/dread', local);
 
     // event sounds and levels: db = target peak through the master - 39 dB
-    // master gain - raw peak (measured silently at db 0)
+    // master gain - raw peak (measured silently at db 0). All but click
+    // raised 4 dB: too quiet against the drone
     ~eventDb = (
         click: -67, // raw +1.7, peak ~ -26 dBFS, soft
-        bonk: -36, // raw -19.3, ~ -16
-        clang: -42, // raw -11.3, ~ -14
-        screech: -55, // raw -1.9, ~ -18
-        scrape: -53, // raw -5.9, ~ -20
-        hiss: -55, // raw -7.9, ~ -24, long
-        pop: -52, // raw -6.6, ~ -20
+        bonk: -32, // raw -19.3, ~ -12
+        clang: -38, // raw -11.3, ~ -10
+        screech: -51, // raw -1.9, ~ -14
+        scrape: -49, // raw -5.9, ~ -16
+        hiss: -51, // raw -7.9, ~ -20, long
+        pop: -48, // raw -6.6, ~ -16
     );
 
     // events: drop past 12 in the last second, so a log storm stays a storm

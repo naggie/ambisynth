@@ -1,4 +1,4 @@
-# ambisynth: generative ambient drone, two commands.
+# ambisynth: generative ambient drone, three commands.
 # ambisynth-drone plays ambient-drone.scd:
 #   ambisynth-drone              play until Ctrl+C
 #   ambisynth-drone <file.opus>  render 2 h to that file
@@ -10,6 +10,7 @@
 #   ambisynth-drone-interactive play-sound <name>  event: click, bonk, clang,
 #                                                  screech, scrape, hiss, pop
 #   ambisynth-drone-interactive play-sound         list the sounds
+# ambisynth-thx plays thx.scd, a recreation of the THX Deep Note, once.
 # The interactive subcommands send OSC to the playing sclang on its own port,
 # 57130 (see the .scd), which only accepts messages from localhost.
 # On darwin sclang comes from the official app bundle (../supercollider-app.nix).
@@ -109,12 +110,21 @@ let
       esac
     '';
   };
+
+  ambisynth-thx = writeShellApplication {
+    name = "ambisynth-thx";
+    runtimeInputs = playInputs;
+    text = setup + ''
+      exec "''${play[@]}" "$sclang" ${./thx.scd}
+    '';
+  };
 in
 symlinkJoin {
   name = "ambisynth";
   paths = [
     ambisynth-drone
     ambisynth-drone-interactive
+    ambisynth-thx
   ];
   meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;
 }

@@ -15,12 +15,12 @@
 //
 // Entropy on top, so no two runs or stretches match: every partial drifts
 // +-8 cents, transient "ghost" partials from the same pitch set come and go,
-// and the master low-pass wanders 800 Hz - 2.5 kHz. Off-scale ghosts and
+// and the master low-pass wanders 1.5 - 5 kHz. Off-scale ghosts and
 // timed "dread" events (sinking partial, semitone cluster, tritone) were
 // tried and removed: too tense. Brown noise, muffled rain, an industrial
 // fan with a bad bearing and a dishwasher's wash fade in and out at random,
-// quietly, independent of each other; the drone ducks under them, 6 dB per
-// layer up to ~9 dB, following their fades. Clusters of dishwasher clinks
+// quietly, independent of each other; the drone dips under them, 3 dB per
+// layer up to 6 dB, following their fades. Clusters of dishwasher clinks
 // come and go too.
 // Every 10-30 min the startup chord itself blooms, 20-30x slower.
 //
@@ -41,8 +41,13 @@
     // Resonz has unity gain at centre, so the output PSD peak tracks `db`
     // directly, matching the measured spectrum peaks
     var sig = Resonz.ar(WhiteNoise.ar(1 ! 2), f, bw / f);
-    var swell = LFNoise2.kr(rate).range(-30, 0).dbamp;
-    Out.ar(out, sig * env * db.dbamp * swell);
+    // -10 to 0 dB: at -30 to 0 the strongest partials spent 18% of the time
+    // within 10 dB of full (reference 56%), the level lurched (1 s RMS std
+    // 6.0 dB vs 2.4) and the chord sounded thin
+    var swell = LFNoise2.kr(rate).range(-10, 0).dbamp;
+    // -5.5 dB holds the level at the reference's -18.7 dBFS RMS once the
+    // swell was made shallower
+    Out.ar(out, sig * env * (db - 5.5).dbamp * swell);
 }));
 
 ~defs = ~defs.add(SynthDef(\brown, { |out = 0, db = -67, atk = 60, rel = 60, gate = 1|
@@ -160,13 +165,14 @@
 
 // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
 // +4 dB more after the 0.4x bandwidth cut below
-~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1, space = 0|
+~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0|
     var weather = In.ar(win, 2);
-    // duck the drone 6 dB per weather layer at full level, lagged so it
-    // follows the slow fades. One layer is ~ -71 dB RMS per channel (see
-    // ~start); summing two decorrelated channels adds 3 dB
-    var layers = (weather.squared.sum.lag(3).sqrt / -68.dbamp).clip(0, 1.5);
-    var duck = (layers * -6).dbamp.lag(15);
+    // layers: how many background layers are playing, set by their routines.
+    // The drone drops 3 dB per layer, up to 6, lagged over their slow fades.
+    // Was a follower, 6 dB per layer at the layers' measured level: the
+    // drone's slow level swung 11 dB (10 s RMS p10-p90; 2-3 dB without it,
+    // reference 5-7) and sounded floppy
+    var duck = (layers.clip(0, 2) * -3).dbamp.lag(40);
     // space: set by the bloom routine for the length of a bloom, the drone
     // drops 4 dB to make room. A fixed, scheduled dip: the first, too loud
     // bloom pumped the limiter and the whole drone sounded floppy
@@ -178,7 +184,8 @@
             drylevel: 0, earlyreflevel: 0.1, taillevel: 1)[1],
     ];
     var sig = HPF.ar((dry * (1 - mix)) + (wet * mix), 20);
-    sig = LPF.ar(sig, LFNoise2.kr(1 / 240).exprange(800, 2500));
+    // was 800 Hz - 2.5 kHz: 8-11 dB short of the reference at 1-4 kHz, dull
+    sig = LPF.ar(sig, LFNoise2.kr(1 / 240).exprange(1500, 5000));
     // clinks join after the low-pass and reverb, which would swallow them
     sig = sig + (In.ar(gin, 2) * level.dbamp);
     // capture was 1-4 dB light below 120 Hz vs the reference, plus more bass asked for
@@ -207,6 +214,13 @@
     [370.9, -9.2, 4.82], [393.9, -23.4, 5.68], [439.9, -15.6, 4.21],
     [491.8, -12.7, 7.69], [588.0, -17.2, 7.45], [663.8, -22.3, 14.16],
     [741.3, -14.5, 4.82], [992.2, -20.5, 6.41], [1481.7, -22.8, 7.87],
+    // the reference's peaks above 900 Hz, added later (levels 4 dB under a
+    // 32k-point Welch measure, matching the two above; widths assumed): the
+    // render had 1-4 kHz 18 dB under the reference and sounded dull
+    [923.0, -34.0, 10.0], [1105.0, -30.0, 10.0], [1182.0, -31.0, 10.0],
+    [1232.0, -32.0, 10.0], [1314.0, -29.0, 10.0], [1568.0, -39.0, 10.0],
+    [1760.0, -34.0, 10.0], [1972.0, -30.0, 10.0], [1998.0, -33.0, 10.0],
+    [2215.0, -37.0, 10.0], [2616.0, -38.0, 10.0], [2968.0, -36.0, 10.0],
 ];
 
 
@@ -222,6 +236,7 @@
     var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
 
     ~masterID = ~newID.();
+    ~layers = 0;
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus]);
 
     ~partials.do { |p|
@@ -263,8 +278,12 @@
                 rrand(120.0, 900.0).wait;
                 ~emit.(['/s_new', layer[0], id, 0, 0, \out, wbus, \db, layer[1],
                     \atk, fade, \rel, fade]);
+                ~layers = ~layers + 1;
+                ~emit.(['/n_set', ~masterID, \layers, ~layers]);
                 (fade + rrand(60.0, 300.0)).wait;
                 ~emit.(['/n_set', id, \gate, 0]);
+                ~layers = ~layers - 1;
+                ~emit.(['/n_set', ~masterID, \layers, ~layers]);
                 fade.wait;
             };
         });
@@ -277,7 +296,7 @@
             var stretch = rrand(20.0, 30.0);
             // measured ~4 dB under the drone at its peak. -6 to -10 drove
             // the limiter: 15 notes at once, each wider than a drone partial
-            // and without its -30 to 0 dB swell
+            // and without its -10 to 0 dB swell
             var db = rrand(-35.0, -31.0);
             exprand(600.0, 1800.0).wait;
             ~bloom.do { |p|
@@ -292,7 +311,7 @@
     // dishwasher clinks: clusters of 3-12 around one pitch, 0.1-0.6 s apart,
     // 20 s - 4 min between. Measured clusters were mostly single clinks
     // (2-126 s apart, median 6 s; 22 in 20 min), which sounded scattered.
-    // Into the post-low-pass bus, else the 800 Hz - 2.5 kHz low-pass eats
+    // Into the post-low-pass bus, else the 1.5 - 5 kHz low-pass dulls
     // them. db: target peak ~ -28 dBFS - 39 master - raw peak -12.6
     ~fork.(Routine {
         loop {

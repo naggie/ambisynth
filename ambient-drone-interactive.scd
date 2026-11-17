@@ -66,7 +66,8 @@
 // all-full sounded too full on all the time. Starts full, then alternates
 // holds of 5-15 min with sine fades of 3-9 min to a new random level; levels
 // past 0 and 1 clip, so the ends come up often. LFNoise2 drifted with no
-// steady spells and fades could run past 9 min
+// steady spells and fades could run past 9 min. Readers map 0.2-1 onto the
+// old 0-1; below 0.2 the drone thins further and the fillers come in
 ~defs = ~defs.add(SynthDef(\fullness, { |out = 0|
     var level = Dseq([1, 1, Dstutter(2, Dwhite(-0.2, 1.2))]);
     var dur = Dseq([Dwhite(300, 900, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 900, 1)], inf)]);
@@ -78,6 +79,15 @@
 // and the value holds after the synth ends, so the envelope ends on 0
 ~defs = ~defs.add(SynthDef(\chord, { |out = 0, atk = 120, hold = 60, rel = 150|
     Out.kr(out, EnvGen.kr(Env([0, 1, 1, 0], [atk, hold, rel], \sin), doneAction: 2));
+}));
+
+// fillers: rain and wash standing in for the thin drone below fullness 0.2,
+// each on and off by its own slow wander (on ~75% of the time), so one or
+// both play most of the time. Two channels, mapped onto the amp of a rain
+// and a wash synth
+~defs = ~defs.add(SynthDef(\filler, { |out = 0, fbus = 0|
+    var thin = In.kr(fbus).linlin(0, 0.2, 1, 0);
+    Out.kr(out, thin * LFNoise2.kr(1 / 180 ! 2).range(-0.5, 1.5).clip(0, 1));
 }));
 
 ~defs = ~defs.add(SynthDef(\partial, { |out = 0, dbus = 0, abus = 0, fbus = 0, upper = 0, cbus = 0, chord = 0, freq = 65.5, bw = 0.55, db = 0,
@@ -98,7 +108,10 @@
     // -10 to 0 dB at full fullness: at -30 to 0 the strongest partials spent
     // 18% of the time within 10 dB of full (reference 56%), the level lurched
     // (1 s RMS std 6.0 dB vs 2.4) and the chord sounded thin
-    var full = In.kr(fbus);
+    // fullness 0.2-1 spans what was 0-1; below 0.2 the thin drone fades a
+    // further 12 dB while the fillers take its place
+    var raw = In.kr(fbus);
+    var full = raw.linlin(0.2, 1, 0, 1);
     var swell = LFNoise2.kr(r).range(full.linlin(0, 1, -30, -10), 0).dbamp;
     // the drone backs off 14 dB at full dread (8 was not enough), leaving
     // room for the alarms.
@@ -109,7 +122,7 @@
     // the swell is shallower. Upper partials fade in with fullness. Chord
     // swells add up to 9 dB, scaled by fullness (reference groups swing 6-11)
     var gain = ((upper * full) + (1 - upper))
-        * (db + full.linlin(0, 1, 0, -5.5) + (9 * full * chord * In.kr(cbus).min(1))
+        * (db + full.linlin(0, 1, 0, -5.5) + raw.linlin(0, 0.2, -12, 0) + (9 * full * chord * In.kr(cbus).min(1))
             - (14 * dread) - (10 * activity)).dbamp;
     Out.ar(out, sig * env * gain * widen.sqrt.reciprocal * swell);
 }));
@@ -123,7 +136,7 @@
 // drops: Dust impulses ringing a Resonz at a random pitch each, over a
 // soft hiss. The master low-pass muffles it, like rain heard from indoors.
 // Rain soothes, so it fades out with dread: none at 1
-~defs = ~defs.add(SynthDef(\rain, { |out = 0, dbus = 0, db = -34, atk = 60, rel = 60, gate = 1|
+~defs = ~defs.add(SynthDef(\rain, { |out = 0, dbus = 0, db = -34, atk = 60, rel = 60, gate = 1, amp = 1|
     var env = EnvGen.kr(Env.asr(atk, 1, rel, \sin), gate, doneAction: 2) * (1 - In.kr(dbus).lag(20));
     var density = LFNoise2.kr(1 / 30).exprange(20, 120);
     var drops = {
@@ -131,7 +144,7 @@
         Resonz.ar(t * TRand.ar(0.2, 1, t), TExpRand.ar(600, 3000, t), 0.15)
     } ! 2;
     var hiss = BPF.ar(PinkNoise.ar(1 ! 2), 1200, 1.5) * 0.3;
-    Out.ar(out, (drops * 4 + hiss) * env * db.dbamp);
+    Out.ar(out, (drops * 4 + hiss) * env * amp * db.dbamp);
 }));
 
 // industrial fan, bad bearing: 50 Hz induction motor hum, blade-pass air,
@@ -349,7 +362,7 @@
 // fast), a low slosh, now and then a 4-7 Hz rattle. Channels mostly share
 // the noise (L/R correlation ~0.5): independent noise sounded too wide.
 // Calm only, like rain: fades out with dread
-~defs = ~defs.add(SynthDef(\wash, { |out = 0, dbus = 0, db = -50, atk = 60, rel = 60, gate = 1|
+~defs = ~defs.add(SynthDef(\wash, { |out = 0, dbus = 0, db = -50, atk = 60, rel = 60, gate = 1, amp = 1|
     var env = EnvGen.kr(Env.asr(atk, 1, rel, \sin), gate, doneAction: 2) * (1 - In.kr(dbus).lag(20));
     var rate = LFNoise2.kr(1 / 40).exprange(0.13, 0.75);
     var swish = SinOsc.kr(rate, [0, 0.5]).range(0, 1).squared;
@@ -361,7 +374,7 @@
     var sig = BPF.ar(n, cf, 1.2) + (0.3 * BPF.ar(n, cf * 2.2, 1.5))
         + (0.5 * BPF.ar((BrownNoise.ar ! 2) + BrownNoise.ar(0.5 ! 2), 250, 1));
     sig = LPF.ar(sig, 5000);
-    Out.ar(out, sig * env * (1 - (depth * (1 - swish))) * rattle * db.dbamp);
+    Out.ar(out, sig * env * amp * (1 - (depth * (1 - swish))) * rattle * db.dbamp);
 }));
 
 // clink: cutlery or crockery, a noise burst (a one-sample impulse into Ringz
@@ -435,8 +448,8 @@
     // wanders 800 Hz - 2.5 kHz at fullness 0 (8-11 dB short of the reference
     // at 1-4 kHz, dull) to 1.5 - 5 kHz at 1, opening 1.5x more at full dread
     sig = LPF.ar(sig, LFNoise2.kr(1 / 240).range(0, 1).linexp(0, 1,
-        In.kr(fbus).linlin(0, 1, 800, 1500) * (1 + (0.5 * dread)),
-        In.kr(fbus).linlin(0, 1, 2500, 5000) * (1 + (0.5 * dread))));
+        In.kr(fbus).linlin(0.2, 1, 800, 1500) * (1 + (0.5 * dread)),
+        In.kr(fbus).linlin(0.2, 1, 2500, 5000) * (1 + (0.5 * dread))));
     // events, clinks and the rumble join after the low-pass and reverb: at
     // 1-5.5 kHz the wandering low-pass swallowed two thirds of the (since
     // removed) Geiger ticks, 2.5/s direct, 0.9/s through it
@@ -516,6 +529,7 @@
     var wbus = Bus.audio(server, 2).index;
     var gbus = Bus.audio(server, 2).index;
     var fbus = Bus.control(server, 1).index;
+    var lbus = Bus.control(server, 2).index;
     var cbus = Bus.control(server, 3).index;
     var dbus = Bus.control(server, 1).index;
     var abus = Bus.control(server, 1).index;
@@ -540,6 +554,10 @@
     ~layers = 0;
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \dbus, dbus, \fbus, fbus]);
     ~emit.(['/s_new', \fullness, ~newID.(), 0, 0, \out, fbus]);
+    // "c<bus>" maps a control to a control bus
+    ~emit.(['/s_new', \filler, ~newID.(), 0, 0, \out, lbus, \fbus, fbus]);
+    ~emit.(['/s_new', \rain, ~newID.(), 0, 0, \out, wbus, \dbus, dbus, \amp, ("c" ++ lbus).asSymbol]);
+    ~emit.(['/s_new', \wash, ~newID.(), 0, 0, \out, wbus, \dbus, dbus, \amp, ("c" ++ (lbus + 1)).asSymbol]);
 
     ~emit.(['/s_new', \rumble, ~newID.(), 0, 0, \out, gbus, \dbus, dbus]);
     ~emit.(['/s_new', \heart, ~newID.(), 0, 0, \out, bus, \dbus, dbus]);

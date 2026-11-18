@@ -69,13 +69,25 @@
     Out.kr(out, EnvGen.kr(Env([0, 1, 1, 0], [atk, hold, rel], \sin), doneAction: 2));
 }));
 
+// engine, 0 to 1: the engine-room mode, after a 17 s loop of a starship
+// engine-room hum (nccAmbient.mp3). Stretches of 2-5 min (30 s fades, 1-4
+// min held) with 1-10 min gaps, only while the drone is near silent
+// (fullness under 0.05), so it stands in for the drone there and never sits
+// under the full drone. The fillers make way while it plays, which keeps
+// the near-silent spells from getting busy
+~defs = ~defs.add(SynthDef(\engine, { |out = 0, fbus = 0|
+    var level = Dseq([0, Dseq([0, 1, 1, 0], inf)]);
+    var dur = Dseq([Dwhite(60, 600, 1), 30, Dwhite(60, 240, 1), 30], inf);
+    Out.kr(out, DemandEnvGen.kr(level, dur, 3) * In.kr(fbus).linlin(0, 0.05, 1, 0));
+}));
+
 // fillers: rain and wash standing in for the thin drone below fullness 0.2,
 // each on and off by its own slow wander (on ~75% of the time), so one or
-// both play most of the time. Two channels, mapped onto the amp of a rain
-// and a wash synth
-~defs = ~defs.add(SynthDef(\filler, { |out = 0, fbus = 0|
+// both play most of the time, except while the engine mode plays. Two
+// channels, mapped onto the amp of a rain and a wash synth
+~defs = ~defs.add(SynthDef(\filler, { |out = 0, fbus = 0, ebus = 0|
     var thin = In.kr(fbus).linlin(0, 0.2, 1, 0);
-    Out.kr(out, thin * LFNoise2.kr(1 / 180 ! 2).range(-0.5, 1.5).clip(0, 1));
+    Out.kr(out, thin * (1 - In.kr(ebus)) * LFNoise2.kr(1 / 180 ! 2).range(-0.5, 1.5).clip(0, 1));
 }));
 
 ~defs = ~defs.add(SynthDef(\partial, { |out = 0, fbus = 0, upper = 0, main = 0, cbus = 0, chord = 0, freq = 65.5, bw = 0.55, db = 0,
@@ -105,6 +117,24 @@
             + (raw.linlin(0, 0.2, 1, 0) * -30)
             + (9 * full * chord * In.kr(cbus).min(1))).dbamp;
     Out.ar(out, sig * env * gain * swell);
+}));
+
+// engine-room hum: low rumble peaking ~30 Hz with a 1.4 Hz throb, flat-ish
+// to 250 Hz and gone by 1 kHz, fitted to the reference's spectrum (within
+// ~4 dB 20-250 Hz). Synthesised: the reference is a 17 s loop, which would
+// repeat audibly over a 5 min stretch. Resonz on white noise leaks 6 dB/oct
+// skirts, and a 2-pole 300 Hz low-pass left 700 Hz-1 kHz 20-30 dB hot, hence
+// the low-pass on the whole sum
+~defs = ~defs.add(SynthDef(\hum, { |out = 0, db = -53, amp = 0|
+    var pulse = 1 + (0.3 * SinOsc.kr(1.4 * LFNoise2.kr(0.02).range(0.97, 1.03)))
+        + (0.15 * SinOsc.kr(0.8 * LFNoise2.kr(0.02).range(0.97, 1.03)));
+    var throb = (Resonz.ar(WhiteNoise.ar(1 ! 2), 29, 0.15) * 8)
+        + (Resonz.ar(WhiteNoise.ar(1 ! 2), 58, 0.3) * 3)
+        + (Resonz.ar(WhiteNoise.ar(1 ! 2), 20.6, 0.1) * 6);
+    var tones = SinOsc.ar([135, 145, 160] * LFNoise2.kr(0.05 ! 3).range(0.995, 1.005), 0, 0.01).sum;
+    var sig = (BrownNoise.ar(1 ! 2) * 0.04) + (throb * pulse) + tones;
+    sig = LPF.ar(LPF.ar(LPF.ar(sig, 300), 300), 450);
+    Out.ar(out, sig * amp * db.dbamp);
 }));
 
 ~defs = ~defs.add(SynthDef(\brown, { |out = 0, db = -67, atk = 60, rel = 60, gate = 1|
@@ -343,6 +373,7 @@
     var lbus = Bus.control(server, 2).index;
     var cbus = Bus.control(server, 3).index;
     var cellobus = Bus.control(server, 1).index;
+    var ebus = Bus.control(server, 1).index;
     var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
 
     ~masterID = ~newID.();
@@ -352,7 +383,9 @@
     ~emit.(['/s_new', \cello, ~newID.(), 0, 0, \out, cellobus]);
     ~emit.(['/s_new', \cellos, ~newID.(), 0, 0, \out, bus, \fbus, fbus, \cellobus, cellobus]);
     // "c<bus>" maps a control to a control bus
-    ~emit.(['/s_new', \filler, ~newID.(), 0, 0, \out, lbus, \fbus, fbus]);
+    ~emit.(['/s_new', \engine, ~newID.(), 0, 0, \out, ebus, \fbus, fbus]);
+    ~emit.(['/s_new', \hum, ~newID.(), 0, 0, \out, wbus, \amp, ("c" ++ ebus).asSymbol]);
+    ~emit.(['/s_new', \filler, ~newID.(), 0, 0, \out, lbus, \fbus, fbus, \ebus, ebus]);
     ~emit.(['/s_new', \rain, ~newID.(), 0, 0, \out, wbus, \amp, ("c" ++ lbus).asSymbol]);
     ~emit.(['/s_new', \wash, ~newID.(), 0, 0, \out, wbus, \amp, ("c" ++ (lbus + 1)).asSymbol]);
 

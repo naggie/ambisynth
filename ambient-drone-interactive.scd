@@ -67,11 +67,27 @@
 // holds of 5-15 min with sine fades of 3-9 min to a new random level; levels
 // past 0 and 1 clip, so the ends come up often. LFNoise2 drifted with no
 // steady spells and fades could run past 9 min. Readers map 0.2-1 onto the
-// old 0-1; below 0.2 the drone thins further and the fillers come in
+// old 0-1; below 0.2 the drone thins further and the fillers come in.
+// 12% of picks are 0 outright, on top of the 14% that clip there, so the
+// drone is near 0 (under 0.05) ~22% of the time, simulated over 200 h
 ~defs = ~defs.add(SynthDef(\fullness, { |out = 0|
-    var level = Dseq([1, 1, Dstutter(2, Dwhite(-0.2, 1.2))]);
+    var level = Dseq([1, 1, Dstutter(2, Dwrand([0, Dwhite(-0.2, 1.2, 1)], [0.12, 0.88], inf))]);
     var dur = Dseq([Dwhite(300, 900, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 900, 1)], inf)]);
     Out.kr(out, DemandEnvGen.kr(level, dur, 3).clip(0, 1));
+}));
+
+// cello, 0 to 1: the level of the cello chord (\cellos), a lever of its
+// own so the chord comes and goes apart from fullness. Same holds and fades
+// as fullness, but starts off and lands on a level only 8% of the time,
+// which with the fades has it up ~10% of the time (simulated over 200 h): a
+// steady string chord all the time would tire. Was 30%, on 25-36%: too much
+// A second channel gates the dread voices the same way, landing on 1 20% of
+// the time, so up ~25%: full dread is not always cellos
+~defs = ~defs.add(SynthDef(\cello, { |out = 0|
+    var dur = { Dseq([Dwhite(300, 900, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 900, 1)], inf)]) };
+    var calm = Dseq([0, 0, Dstutter(2, Dwrand([0, Dwhite(0.4, 1, 1)], [0.92, 0.08], inf))]);
+    var dread = Dseq([0, 0, Dstutter(2, Dwrand([0, 1], [0.8, 0.2], inf))]);
+    Out.kr(out, [DemandEnvGen.kr(calm, dur.value, 3), DemandEnvGen.kr(dread, dur.value, 3)]);
 }));
 
 // chord swell: one group of partials (~chords) comes up together, then
@@ -108,13 +124,15 @@
     // -10 to 0 dB at full fullness: at -30 to 0 the strongest partials spent
     // 18% of the time within 10 dB of full (reference 56%), the level lurched
     // (1 s RMS std 6.0 dB vs 2.4) and the chord sounded thin
-    // fullness 0.2-1 spans what was 0-1; below 0.2 everything fades a
-    // further 12 dB and the main drone (the table partials, main = 1) fades
-    // out entirely, so fullness 0 leaves ghosts, layers and fillers: the
-    // steady drone wore on the ear with nothing else going on
+    // fullness 0.2-1 spans what was 0-1; below 0.2 the main drone (the table
+    // partials, main = 1) and the ghosts fade a further 30 dB, barely
+    // perceptible, so fullness 0 leaves layers, fillers and clinks over a
+    // trace of drone: the steady drone wore on the ear with nothing else
+    // going on, 12 dB down still read as the drone, and cutting the main
+    // partials outright left the bed too empty
+    // (dread lifts the ghost fade: its wrong notes are ghosts too)
     var raw = In.kr(fbus);
     var full = raw.linlin(0.2, 1, 0, 1);
-    var keep = 1 - (main * raw.linlin(0, 0.2, 1, 0));
     var swell = LFNoise2.kr(r).range(full.linlin(0, 1, -30, -10), 0).dbamp;
     // the drone backs off 14 dB at full dread (8 was not enough), leaving
     // room for the alarms.
@@ -125,9 +143,11 @@
     // the swell is shallower. Upper partials fade in with fullness. Chord
     // swells add up to 9 dB, scaled by fullness (reference groups swing 6-11)
     var gain = ((upper * full) + (1 - upper))
-        * (db + full.linlin(0, 1, 0, -5.5) + raw.linlin(0, 0.2, -12, 0) + (9 * full * chord * In.kr(cbus).min(1))
+        * (db + full.linlin(0, 1, 0, -5.5)
+            + (raw.linlin(0, 0.2, 1, 0) * -30 * (main + ((1 - main) * (1 - dread))))
+            + (9 * full * chord * In.kr(cbus).min(1))
             - (14 * dread) - (10 * activity)).dbamp;
-    Out.ar(out, sig * env * keep * gain * widen.sqrt.reciprocal * swell);
+    Out.ar(out, sig * env * gain * widen.sqrt.reciprocal * swell);
 }));
 
 ~defs = ~defs.add(SynthDef(\brown, { |out = 0, db = -67, atk = 60, rel = 60, gate = 1|
@@ -427,6 +447,48 @@
 
 // level from captures: 28 dB gave -26.7 dBFS RMS vs the reference's -18.7;
 // +4 dB more after the 0.4x bandwidth cut below
+// cellos: the THX Deep Note's voices (thx.scd), 12 copies of its cello-like
+// waveform (12 partials, levels fitted there) on a just-intoned chord on C,
+// C3 up: C E G D B as integer multiples of C1, so partials coincide, each
+// voice with a slow +-4 cent detune so the chord beats. -0.6 dB per octave,
+// voices on alternate sides, as in thx.scd. The first version, steady sines
+// stacked in octaves and fifths from C2, sounded like a church organ: now
+// they are bowed, with vibrato, each partial's level flickering and each
+// voice swelling in and out on its own, so the voicing keeps changing, and
+// they sit in a long reverb of their own on top of the master's. Level from
+// the cello lever, 6 dB down at fullness 0 so it follows fullness a little:
+// a quiet string chord under the noise partials
+~celloChord = [4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24];
+~celloPartials = [0, -2, -20, -10, -11, -14, -12, -18, -24, -24, -23, -32].dbamp;
+// With dread the voices leave the chord for random 150-450 Hz pitches,
+// each wandering +-1 semitone, and swell to 14 dB over the calm level
+// (calm halved by request), gated by the lever's dread channel; as
+// dread falls they glide back in log frequency, the Deep Note's resolution.
+// Pitch follows dread over ~10 s, level over 20 s up and 40 s down, so the
+// glide home is heard before they fade
+~defs = ~defs.add(SynthDef(\cellos, { |out = 0, dbus = 0, fbus = 0, cellobus = 0, db = -66|
+    var dread = In.kr(dbus);
+    var spread = dread.lag(10);
+    var calm = In.kr(cellobus) * In.kr(fbus).linlin(0, 1, 0.5, 1);
+    var amp = max(dread.lagud(20, 40) * In.kr(cellobus + 1), calm * -14.dbamp);
+    var sig = ~celloChord.collect { |m, i|
+        // vibrato 4.5-6 Hz at 5-15 cents; partial levels flicker; the voice
+        // swells in and out (on ~60% of the time) with a slight bow tremble
+        var vib = SinOsc.kr(Rand(4.5, 6), Rand(0, 2pi)) * LFNoise2.kr(0.3).range(0.05, 0.15);
+        var flick = LFNoise2.kr({ ExpRand(0.3, 2) } ! 12).range(0.4, 1.2);
+        var bow = LFNoise2.kr(1 / Rand(10, 30)).range(-0.6, 1).max(0) * LFNoise1.kr(7).range(0.85, 1);
+        var dest = m * 32.7 * LFNoise2.kr(0.1).range(-0.04, 0.04).midiratio;
+        var start = ExpRand(150, 450) * LFNoise2.kr(0.5).range(-1, 1).midiratio;
+        var freq = dest * ((start / dest) ** spread) * vib.midiratio;
+        var harm = freq * (1..12);
+        Pan2.ar(SinOsc.ar(harm, { 2pi.rand } ! 12, ~celloPartials * flick).sum * bow,
+            [-1, 1].wrapAt(i) * Rand(0.5, 1.0), (m / 4) ** -0.1)
+    }.sum;
+    var verb = GVerb.ar(sig.sum, roomsize: 150, revtime: 14, damping: 0.5, inputbw: 0.4,
+        drylevel: 0, earlyreflevel: 0.2, taillevel: 1);
+    Out.ar(out, ((sig * 0.5) + verb) * amp * db.dbamp);
+}));
+
 ~defs = ~defs.add(SynthDef(\master, { |in, win, gin, dbus = 0, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0|
     var dread = In.kr(dbus).lag(20);
     var weather = In.ar(win, 2);
@@ -477,8 +539,12 @@
     steps = crush.linexp(0, 1, 32768, 24);
     crushed = (Latch.ar(sig, Impulse.ar(crush.linexp(0, 1, 48000, 4000))) * steps).round / steps;
     sig = XFade2.ar(sig, crushed, (crush * 2) - 1);
-    // 4 dB down toward fullness 0, where only the background is left
-    Out.ar(out, Limiter.ar(sig * gain.lag(20) * In.kr(fbus).linlin(0, 0.2, -4, 0).dbamp, 0.9));
+    // 4 dB down toward fullness 0, where only the background is left. 5 dB
+    // down at full dread: rumble, cellos and events peaked at +3.8 dBFS
+    // pre-limiter, over 0.9 in 21% of 100 ms windows (6% without the
+    // cellos), and the limiter pumped; 4 dB left 0.1%, 5 dB none
+    Out.ar(out, Limiter.ar(sig * gain.lag(20) * In.kr(fbus).linlin(0, 0.2, -4, 0).dbamp
+        * (-5 * dread).dbamp, 0.9));
 }));
 
 
@@ -535,6 +601,7 @@
     var fbus = Bus.control(server, 1).index;
     var lbus = Bus.control(server, 2).index;
     var cbus = Bus.control(server, 3).index;
+    var cellobus = Bus.control(server, 2).index;
     var dbus = Bus.control(server, 1).index;
     var abus = Bus.control(server, 1).index;
     var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
@@ -558,6 +625,8 @@
     ~layers = 0;
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \dbus, dbus, \fbus, fbus]);
     ~emit.(['/s_new', \fullness, ~newID.(), 0, 0, \out, fbus]);
+    ~emit.(['/s_new', \cello, ~newID.(), 0, 0, \out, cellobus]);
+    ~emit.(['/s_new', \cellos, ~newID.(), 0, 0, \out, bus, \fbus, fbus, \dbus, dbus, \cellobus, cellobus]);
     // "c<bus>" maps a control to a control bus
     ~emit.(['/s_new', \filler, ~newID.(), 0, 0, \out, lbus, \fbus, fbus]);
     ~emit.(['/s_new', \rain, ~newID.(), 0, 0, \out, wbus, \dbus, dbus, \amp, ("c" ++ lbus).asSymbol]);

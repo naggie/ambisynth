@@ -65,7 +65,7 @@
     Out.kr(out, thin * LFNoise2.kr(1 / 180 ! 2).range(-0.5, 1.5).clip(0, 1));
 }));
 
-~defs = ~defs.add(SynthDef(\partial, { |out = 0, fbus = 0, upper = 0, cbus = 0, chord = 0, freq = 65.5, bw = 0.55, db = 0,
+~defs = ~defs.add(SynthDef(\partial, { |out = 0, fbus = 0, upper = 0, main = 0, cbus = 0, chord = 0, freq = 65.5, bw = 0.55, db = 0,
     rate = 0.002, gate = 1, atk = 30, rel = 20, drift = 0.08|
     var env = EnvGen.kr(Env.asr(atk, 1, rel), gate, doneAction: 2);
     var f = freq * LFNoise2.kr(rate).range(drift.neg, drift).midiratio;
@@ -75,17 +75,20 @@
     // -10 to 0 dB at full fullness: at -30 to 0 the strongest partials spent
     // 18% of the time within 10 dB of full (reference 56%), the level lurched
     // (1 s RMS std 6.0 dB vs 2.4) and the chord sounded thin
-    // fullness 0.2-1 spans what was 0-1; below 0.2 the thin drone fades a
-    // further 12 dB while the fillers take its place
+    // fullness 0.2-1 spans what was 0-1; below 0.2 everything fades a
+    // further 12 dB and the main drone (the table partials, main = 1) fades
+    // out entirely, so fullness 0 leaves ghosts, layers and fillers: the
+    // steady drone wore on the ear with nothing else going on
     var raw = In.kr(fbus);
     var full = raw.linlin(0.2, 1, 0, 1);
+    var keep = 1 - (main * raw.linlin(0, 0.2, 1, 0));
     var swell = LFNoise2.kr(rate).range(full.linlin(0, 1, -30, -10), 0).dbamp;
     // -5.5 dB at full holds the level at the reference's -18.7 dBFS RMS once
     // the swell is shallower. Upper partials fade in with fullness. Chord
     // swells add up to 9 dB, scaled by fullness (reference groups swing 6-11)
     var gain = ((upper * full) + (1 - upper))
         * (db + full.linlin(0, 1, 0, -5.5) + raw.linlin(0, 0.2, -12, 0) + (9 * full * chord * In.kr(cbus).min(1))).dbamp;
-    Out.ar(out, sig * env * gain * swell);
+    Out.ar(out, sig * env * keep * gain * swell);
 }));
 
 ~defs = ~defs.add(SynthDef(\brown, { |out = 0, db = -67, atk = 60, rel = 60, gate = 1|
@@ -235,7 +238,8 @@
     // flat; sqrt(0.5) keeps the power of the decorrelated sum.
     sig = (LPF.ar(LPF.ar(sig, 120), 120).sum * 0.5.sqrt)
         + HPF.ar(HPF.ar(sig, 120), 120);
-    Out.ar(out, Limiter.ar(sig * gain.lag(20), 0.9));
+    // 4 dB down toward fullness 0, where only the background is left
+    Out.ar(out, Limiter.ar(sig * gain.lag(20) * In.kr(fbus).linlin(0, 0.2, -4, 0).dbamp, 0.9));
 }));
 
 
@@ -312,7 +316,7 @@
         var g = ~chords.detectIndex { |c| c.includes(p[0]) };
         ~emit.(['/s_new', \partial, ~newID.(), 0, 0, \out, bus, \fbus, fbus, \upper, p[3] ? 0,
             \freq, p[0], \db, p[1], \bw, p[2] * 0.4, \rate, 2 / period,
-            \cbus, cbus + (g ? 0), \chord, g.notNil.binaryValue]);
+            \cbus, cbus + (g ? 0), \chord, g.notNil.binaryValue, \main, 1]);
     };
 
     // chord swells every 4-15 min, one group at a time: 1-3 min up, 0.5-2

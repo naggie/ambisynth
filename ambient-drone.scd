@@ -39,15 +39,20 @@
 // partials silent, darker low-pass, ~4 dB quieter) and the fuller one
 // measured against the reference (1). One shared bus, so it moves as one;
 // all-full sounded too full on all the time. Starts full, then alternates
-// holds of 5-15 min with sine fades of 3-9 min to a new random level; levels
+// holds of 5-9 min with sine fades of 3-9 min to a new random level; levels
 // past 0 and 1 clip, so the ends come up often. LFNoise2 drifted with no
 // steady spells and fades could run past 9 min. Readers map 0.2-1 onto the
 // old 0-1; below 0.2 the drone thins further and the fillers come in.
-// 12% of picks are 0 outright, on top of the 14% that clip there, so the
-// drone is near 0 (under 0.05) ~22% of the time, simulated over 200 h
+// Picks alternate low (0 outright 40% of the time, else -0.2-0.6) and high
+// (0.4-1.2), so every fade moves: with free picks, runs of picks at the same
+// end left the drone near silent for up to 52 min and full for 32. Near 0
+// (under 0.05) ~20% of the time, full ~7%; near-silent spells run up to
+// ~12 min with the quiet ends of the fades, full ones 9 (simulated, 200 h)
 ~defs = ~defs.add(SynthDef(\fullness, { |out = 0|
-    var level = Dseq([1, 1, Dstutter(2, Dwrand([0, Dwhite(-0.2, 1.2, 1)], [0.12, 0.88], inf))]);
-    var dur = Dseq([Dwhite(300, 900, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 900, 1)], inf)]);
+    var level = Dseq([1, 1, Dstutter(2, Dseq([
+        Dwrand([0, Dwhite(-0.2, 0.6, 1)], [0.4, 0.6], 1), Dwhite(0.4, 1.2, 1)
+    ], inf))]);
+    var dur = Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]);
     Out.kr(out, DemandEnvGen.kr(level, dur, 3).clip(0, 1));
 }));
 
@@ -58,7 +63,7 @@
 // steady string chord all the time would tire. Was 30%, on 25-36%: too much
 ~defs = ~defs.add(SynthDef(\cello, { |out = 0|
     var level = Dseq([0, 0, Dstutter(2, Dwrand([0, Dwhite(0.4, 1, 1)], [0.92, 0.08], inf))]);
-    var dur = Dseq([Dwhite(300, 900, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 900, 1)], inf)]);
+    var dur = Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]);
     Out.kr(out, DemandEnvGen.kr(level, dur, 3));
 }));
 
@@ -101,8 +106,8 @@
     // 18% of the time within 10 dB of full (reference 56%), the level lurched
     // (1 s RMS std 6.0 dB vs 2.4) and the chord sounded thin
     // fullness 0.2-1 spans what was 0-1; below 0.2 the main drone (the table
-    // partials, main = 1) and the ghosts fade a further 30 dB, barely
-    // perceptible, so fullness 0 leaves layers, fillers and clinks over a
+    // partials, main = 1) and the ghosts fade a further 25 dB (30 was a
+    // touch too faint), so fullness 0 leaves layers, fillers and clinks over a
     // trace of drone: the steady drone wore on the ear with nothing else
     // going on, 12 dB down still read as the drone, and cutting the main
     // partials outright left the bed too empty
@@ -114,7 +119,7 @@
     // swells add up to 9 dB, scaled by fullness (reference groups swing 6-11)
     var gain = ((upper * full) + (1 - upper))
         * (db + full.linlin(0, 1, 0, -5.5)
-            + (raw.linlin(0, 0.2, 1, 0) * -30)
+            + (raw.linlin(0, 0.2, 1, 0) * -25)
             + (9 * full * chord * In.kr(cbus).min(1))).dbamp;
     Out.ar(out, sig * env * gain * swell);
 }));

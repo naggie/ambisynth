@@ -7,6 +7,11 @@
 # LISA 2000): states as continuous sound, events as short ones.
 #   ambisynth-drone-interactive                    play until Ctrl+C
 #   ambisynth-drone-interactive set-dread <0-1>    state: calm to dread
+#   ambisynth-drone-interactive set-fullness <0-1>  thin to full drone
+#   ambisynth-drone-interactive set-cello <0-1>     cello chord level
+#   ambisynth-drone-interactive set-engine <0-1>    engine-room hum level
+# Each set holds its control for a minute after the last one, then it goes
+# back to automatic: dread 1, the others wandering on their own.
 #   ambisynth-drone-interactive play-sound <name>  event: click, bonk, clang,
 #                                                  screech, scrape, hiss, pop
 #   ambisynth-drone-interactive play-sound         list the sounds
@@ -179,6 +184,15 @@ let
       set-dread)
           exec oscsend localhost 57130 /dread f "''${2:?usage: ambisynth-drone-interactive set-dread <0-1>}"
           ;;
+      set-fullness)
+          exec oscsend localhost 57130 /fullness f "''${2:?usage: ambisynth-drone-interactive set-fullness <0-1>}"
+          ;;
+      set-cello)
+          exec oscsend localhost 57130 /cello f "''${2:?usage: ambisynth-drone-interactive set-cello <0-1>}"
+          ;;
+      set-engine)
+          exec oscsend localhost 57130 /engine f "''${2:?usage: ambisynth-drone-interactive set-engine <0-1>}"
+          ;;
       play-sound)
           if [ -z "''${2:-}" ]; then
               # names straight from the level table in the .scd, so the list
@@ -189,7 +203,7 @@ let
           exec oscsend localhost 57130 /sound s "$2"
           ;;
       *)
-          echo "usage: ambisynth-drone-interactive [set-dread <0-1> | play-sound <name>]" >&2
+          echo "usage: ambisynth-drone-interactive [set-dread|set-fullness|set-cello|set-engine <0-1> | play-sound <name>]" >&2
           exit 2
           ;;
       esac

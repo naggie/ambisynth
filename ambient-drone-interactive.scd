@@ -26,9 +26,11 @@
 //
 // Stereo: decorrelated above 120 Hz, mono below.
 //
-// Dread (0 calm, the default, to 1) is a live control, set with an OSC
-// /dread <float> to UDP port 57130 while playing. On the server, through a
-// control bus smoothed over 20 s, it widens partial drift (+-8 -> +-40
+// Dread (0 calm to 1, the default) is a live control, set with an OSC
+// /dread <float> to UDP port 57130 while playing; a minute after the last
+// set it goes back to 1. /fullness, /cello and /engine <float> override
+// those levers the same way (see ~lever). On the server, through a
+// control bus smoothed over 20 s, dread widens partial drift (+-8 -> +-40
 // cents, plus a random per-partial detune up to +-70 from 0.7) and
 // bandwidth (0.4x -> 1.0x measured: the nervous flutter), doubles
 // swell rates, drops the partials 14 dB, opens the master low-pass, makes
@@ -59,6 +61,12 @@
 // only accepted from localhost.
 (
 ~defs = [];
+// overrides: fullness, cello and engine each take hold (0 automatic, 1
+// overridden) and value. The override fades in and back out over ~10 s and
+// a new value slews over ~2 s, so a set never jumps; the automatic lever
+// keeps running underneath. Set from sclang, which drops a hold after a
+// minute without input (see ~override)
+~lever = { |auto, hold, value| (auto * (1 - hold.lag(10))) + (value.lag(2) * hold.lag(10)) };
 // fullness, 0 to 1, wandering on its own over ~15-30 min: the drone moves
 // between its first version (0: partials swelling -30 to 0 dB, upper
 // partials silent, darker low-pass, ~4 dB quieter) and the fuller one
@@ -74,12 +82,12 @@
 // end left the drone near silent for up to 52 min and full for 32. Near 0
 // (under 0.05) ~20% of the time, full ~7%; near-silent spells run up to
 // ~12 min with the quiet ends of the fades, full ones 9 (simulated, 200 h)
-~defs = ~defs.add(SynthDef(\fullness, { |out = 0|
+~defs = ~defs.add(SynthDef(\fullness, { |out = 0, hold = 0, value = 0|
     var low = Dwrand([0, Dwhite(-0.2, 0.6, 1)], [0.4, 0.6], 1);
     var high = Dwhite(0.4, 1.2, 1);
     var level = Dstutter(2, Drand([Dseq([low, high], inf), Dseq([high, low], inf)], 1));
     var dur = Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]);
-    Out.kr(out, DemandEnvGen.kr(level, dur, 3).clip(0, 1));
+    Out.kr(out, ~lever.(DemandEnvGen.kr(level, dur, 3).clip(0, 1), hold, value));
 }));
 
 // cello, 0 to 1: the level of the cello chord (\cellos), a lever of its
@@ -89,11 +97,12 @@
 // steady string chord all the time would tire. Was 30%, on 25-36%: too much
 // A second channel gates the dread voices the same way, landing on 1 20% of
 // the time, so up ~25%: full dread is not always cellos
-~defs = ~defs.add(SynthDef(\cello, { |out = 0|
+~defs = ~defs.add(SynthDef(\cello, { |out = 0, hold = 0, value = 0|
     var dur = { Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]) };
     var calm = Dseq([0, 0, Dstutter(2, Dwrand([0, Dwhite(0.4, 1, 1)], [0.92, 0.08], inf))]);
     var dread = Dseq([0, 0, Dstutter(2, Dwrand([0, 1], [0.8, 0.2], inf))]);
-    Out.kr(out, [DemandEnvGen.kr(calm, dur.value, 3), DemandEnvGen.kr(dread, dur.value, 3)]);
+    // an override sets both channels
+    Out.kr(out, ~lever.([DemandEnvGen.kr(calm, dur.value, 3), DemandEnvGen.kr(dread, dur.value, 3)], hold, value));
 }));
 
 // chord swell: one group of partials (~chords) comes up together, then
@@ -109,10 +118,11 @@
 // (fullness under 0.05), so it stands in for the drone there and never sits
 // under the full drone. The fillers make way while it plays, which keeps
 // the near-silent spells from getting busy
-~defs = ~defs.add(SynthDef(\engine, { |out = 0, fbus = 0|
+~defs = ~defs.add(SynthDef(\engine, { |out = 0, fbus = 0, hold = 0, value = 0|
     var level = Dseq([0, Dseq([0, 1, 1, 0], inf)]);
     var dur = Dseq([Dwhite(60, 600, 1), 30, Dwhite(60, 240, 1), 30], inf);
-    Out.kr(out, DemandEnvGen.kr(level, dur, 3) * In.kr(fbus).linlin(0, 0.05, 1, 0));
+    // an override plays whatever the fullness
+    Out.kr(out, ~lever.(DemandEnvGen.kr(level, dur, 3) * In.kr(fbus).linlin(0, 0.05, 1, 0), hold, value));
 }));
 
 // fillers: rain and wash standing in for the thin drone below fullness 0.2,
@@ -625,7 +635,9 @@
 ];
 
 
-~dread = 0;
+// dread is 1 unless overridden (see ~override)
+~dread = 1;
+~levers = ();
 ~nodeID = 1000;
 ~newID = { ~nodeID = ~nodeID + 1 };
 
@@ -662,11 +674,14 @@
     ~masterID = ~newID.();
     ~layers = 0;
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \dbus, dbus, \fbus, fbus]);
-    ~emit.(['/s_new', \fullness, ~newID.(), 0, 0, \out, fbus]);
-    ~emit.(['/s_new', \cello, ~newID.(), 0, 0, \out, cellobus]);
+    ~levers[\fullness] = ~newID.();
+    ~emit.(['/s_new', \fullness, ~levers[\fullness], 0, 0, \out, fbus]);
+    ~levers[\cello] = ~newID.();
+    ~emit.(['/s_new', \cello, ~levers[\cello], 0, 0, \out, cellobus]);
     ~emit.(['/s_new', \cellos, ~newID.(), 0, 0, \out, bus, \fbus, fbus, \dbus, dbus, \cellobus, cellobus]);
     // "c<bus>" maps a control to a control bus
-    ~emit.(['/s_new', \engine, ~newID.(), 0, 0, \out, ebus, \fbus, fbus]);
+    ~levers[\engine] = ~newID.();
+    ~emit.(['/s_new', \engine, ~levers[\engine], 0, 0, \out, ebus, \fbus, fbus]);
     ~emit.(['/s_new', \hum, ~newID.(), 0, 0, \out, wbus, \amp, ("c" ++ ebus).asSymbol]);
     ~emit.(['/s_new', \filler, ~newID.(), 0, 0, \out, lbus, \fbus, fbus, \ebus, ebus]);
     ~emit.(['/s_new', \rain, ~newID.(), 0, 0, \out, wbus, \dbus, dbus, \amp, ("c" ++ lbus).asSymbol]);
@@ -860,11 +875,40 @@ s.waitForBoot {
     ~fork = { |r| r.play };
     ~start.(s);
 
-    OSCdef(\dread, { |msg|
-        ~dread = msg[1].asFloat.clip(0, 1);
-        s.sendMsg('/c_set', ~dreadBus, ~dread);
-        ("dread" + ~dread).postln;
-    }, '/dread', local);
+    // overrides: /dread, /fullness, /cello and /engine <0-1> each hold
+    // their control at that value until a minute passes with no input for
+    // it, then it goes back to automatic: dread to 1, the levers to their
+    // own wandering
+    ~setDread = { |v|
+        ~dread = v;
+        s.sendMsg('/c_set', ~dreadBus, v);
+    };
+    ~lastSet = ();
+    ~override = { |name, v|
+        ~lastSet[name] = Main.elapsedTime;
+        if(name == \dread) { ~setDread.(v) } {
+            s.sendMsg('/n_set', ~levers[name], \hold, 1, \value, v);
+        };
+        (name ++ " " ++ v).postln;
+    };
+    [\dread, \fullness, \cello, \engine].do { |name|
+        OSCdef(name, { |msg| ~override.(name, msg[1].asFloat.clip(0, 1)) },
+            ("/" ++ name).asSymbol, local);
+    };
+    Routine {
+        loop {
+            1.wait;
+            ~lastSet.keys.copy.do { |name|
+                if(Main.elapsedTime - ~lastSet[name] > 60) {
+                    ~lastSet.removeAt(name);
+                    if(name == \dread) { ~setDread.(1) } {
+                        s.sendMsg('/n_set', ~levers[name], \hold, 0);
+                    };
+                    (name ++ " automatic").postln;
+                };
+            };
+        };
+    }.play;
 
     // event sounds and levels: db = target peak through the master - 39 dB
     // master gain - raw peak (measured silently at db 0). All but click

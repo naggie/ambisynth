@@ -11,7 +11,7 @@
 #   ambisynth-drone-interactive set-cello <0-1>     cello chord level
 #   ambisynth-drone-interactive set-engine <0-1>    engine-room hum level
 # Each set holds its control for a minute after the last one, then it goes
-# back to automatic: dread 1, the others wandering on their own.
+# back to automatic: dread 0, the others wandering on their own.
 #   ambisynth-drone-interactive play-sound <name>  event: click, bonk, clang,
 #                                                  screech, scrape, hiss, pop
 #   ambisynth-drone-interactive play-sound         list the sounds

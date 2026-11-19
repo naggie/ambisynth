@@ -26,9 +26,9 @@
 //
 // Stereo: decorrelated above 120 Hz, mono below.
 //
-// Dread (0 calm to 1, the default) is a live control, set with an OSC
+// Dread (0 calm, the default, to 1) is a live control, set with an OSC
 // /dread <float> to UDP port 57130 while playing; a minute after the last
-// set it goes back to 1. /fullness, /cello and /engine <float> override
+// set it goes back to 0. /fullness, /cello and /engine <float> override
 // those levers the same way (see ~lever). On the server, through a
 // control bus smoothed over 20 s, dread widens partial drift (+-8 -> +-40
 // cents, plus a random per-partial detune up to +-70 from 0.7) and
@@ -511,11 +511,9 @@
 // (calm halved by request), gated by the lever's dread channel; as
 // dread falls they glide back in log frequency, the Deep Note's resolution.
 // Pitch follows dread over ~10 s, level over 20 s up and 40 s down, so the
-// glide home is heard before they fade. Only a dread set by /dread does
-// this (set = 1 while it holds): at the automatic dread of 1 they sounded too
-// dreadful, so then they stay the calm chord
-~defs = ~defs.add(SynthDef(\cellos, { |out = 0, dbus = 0, fbus = 0, cellobus = 0, db = -66, set = 0|
-    var dread = In.kr(dbus) * set;
+// glide home is heard before they fade
+~defs = ~defs.add(SynthDef(\cellos, { |out = 0, dbus = 0, fbus = 0, cellobus = 0, db = -66|
+    var dread = In.kr(dbus);
     var spread = dread.lag(10);
     var calm = In.kr(cellobus) * In.kr(fbus).linlin(0, 1, 0.5, 1);
     var amp = max(dread.lagud(20, 40) * In.kr(cellobus + 1), calm * -14.dbamp);
@@ -637,8 +635,8 @@
 ];
 
 
-// dread is 1 unless overridden (see ~override)
-~dread = 1;
+// dread is 0 unless overridden (see ~override)
+~dread = 0;
 ~levers = ();
 ~nodeID = 1000;
 ~newID = { ~nodeID = ~nodeID + 1 };
@@ -680,8 +678,7 @@
     ~emit.(['/s_new', \fullness, ~levers[\fullness], 0, 0, \out, fbus]);
     ~levers[\cello] = ~newID.();
     ~emit.(['/s_new', \cello, ~levers[\cello], 0, 0, \out, cellobus]);
-    ~cellosID = ~newID.();
-    ~emit.(['/s_new', \cellos, ~cellosID, 0, 0, \out, bus, \fbus, fbus, \dbus, dbus, \cellobus, cellobus]);
+    ~emit.(['/s_new', \cellos, ~newID.(), 0, 0, \out, bus, \fbus, fbus, \dbus, dbus, \cellobus, cellobus]);
     // "c<bus>" maps a control to a control bus
     ~levers[\engine] = ~newID.();
     ~emit.(['/s_new', \engine, ~levers[\engine], 0, 0, \out, ebus, \fbus, fbus]);
@@ -880,17 +877,16 @@ s.waitForBoot {
 
     // overrides: /dread, /fullness, /cello and /engine <0-1> each hold
     // their control at that value until a minute passes with no input for
-    // it, then it goes back to automatic: dread to 1, the levers to their
+    // it, then it goes back to automatic: dread to 0, the levers to their
     // own wandering
-    ~setDread = { |v, set|
+    ~setDread = { |v|
         ~dread = v;
         s.sendMsg('/c_set', ~dreadBus, v);
-        s.sendMsg('/n_set', ~cellosID, \set, set);
     };
     ~lastSet = ();
     ~override = { |name, v|
         ~lastSet[name] = Main.elapsedTime;
-        if(name == \dread) { ~setDread.(v, 1) } {
+        if(name == \dread) { ~setDread.(v) } {
             s.sendMsg('/n_set', ~levers[name], \hold, 1, \value, v);
         };
         (name ++ " " ++ v).postln;
@@ -905,7 +901,7 @@ s.waitForBoot {
             ~lastSet.keys.copy.do { |name|
                 if(Main.elapsedTime - ~lastSet[name] > 60) {
                     ~lastSet.removeAt(name);
-                    if(name == \dread) { ~setDread.(1, 0) } {
+                    if(name == \dread) { ~setDread.(0) } {
                         s.sendMsg('/n_set', ~levers[name], \hold, 0);
                     };
                     (name ++ " automatic").postln;

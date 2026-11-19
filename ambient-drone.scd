@@ -498,6 +498,10 @@
 };
 
 if(thisProcess.argv.isEmpty) {
+    // scsynth's real-time pool is fixed at boot (default 8 MB, whatever the
+    // machine's RAM): the GVerbs' delay lines plus overlapping layers ran it out,
+    // "FAILURE IN SERVER /s_new out of real time memory", and new synths went silent
+    s.options.memSize = 2 ** 18; // KB, 256 MB
     s.waitForBoot {
         ~defs.do(_.add);
         s.sync;

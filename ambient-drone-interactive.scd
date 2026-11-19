@@ -511,9 +511,11 @@
 // (calm halved by request), gated by the lever's dread channel; as
 // dread falls they glide back in log frequency, the Deep Note's resolution.
 // Pitch follows dread over ~10 s, level over 20 s up and 40 s down, so the
-// glide home is heard before they fade
-~defs = ~defs.add(SynthDef(\cellos, { |out = 0, dbus = 0, fbus = 0, cellobus = 0, db = -66|
-    var dread = In.kr(dbus);
+// glide home is heard before they fade. Only a dread set by /dread does
+// this (set = 1 while it holds): at the automatic dread of 1 they sounded too
+// dreadful, so then they stay the calm chord
+~defs = ~defs.add(SynthDef(\cellos, { |out = 0, dbus = 0, fbus = 0, cellobus = 0, db = -66, set = 0|
+    var dread = In.kr(dbus) * set;
     var spread = dread.lag(10);
     var calm = In.kr(cellobus) * In.kr(fbus).linlin(0, 1, 0.5, 1);
     var amp = max(dread.lagud(20, 40) * In.kr(cellobus + 1), calm * -14.dbamp);
@@ -678,7 +680,8 @@
     ~emit.(['/s_new', \fullness, ~levers[\fullness], 0, 0, \out, fbus]);
     ~levers[\cello] = ~newID.();
     ~emit.(['/s_new', \cello, ~levers[\cello], 0, 0, \out, cellobus]);
-    ~emit.(['/s_new', \cellos, ~newID.(), 0, 0, \out, bus, \fbus, fbus, \dbus, dbus, \cellobus, cellobus]);
+    ~cellosID = ~newID.();
+    ~emit.(['/s_new', \cellos, ~cellosID, 0, 0, \out, bus, \fbus, fbus, \dbus, dbus, \cellobus, cellobus]);
     // "c<bus>" maps a control to a control bus
     ~levers[\engine] = ~newID.();
     ~emit.(['/s_new', \engine, ~levers[\engine], 0, 0, \out, ebus, \fbus, fbus]);
@@ -879,14 +882,15 @@ s.waitForBoot {
     // their control at that value until a minute passes with no input for
     // it, then it goes back to automatic: dread to 1, the levers to their
     // own wandering
-    ~setDread = { |v|
+    ~setDread = { |v, set|
         ~dread = v;
         s.sendMsg('/c_set', ~dreadBus, v);
+        s.sendMsg('/n_set', ~cellosID, \set, set);
     };
     ~lastSet = ();
     ~override = { |name, v|
         ~lastSet[name] = Main.elapsedTime;
-        if(name == \dread) { ~setDread.(v) } {
+        if(name == \dread) { ~setDread.(v, 1) } {
             s.sendMsg('/n_set', ~levers[name], \hold, 1, \value, v);
         };
         (name ++ " " ++ v).postln;
@@ -901,7 +905,7 @@ s.waitForBoot {
             ~lastSet.keys.copy.do { |name|
                 if(Main.elapsedTime - ~lastSet[name] > 60) {
                     ~lastSet.removeAt(name);
-                    if(name == \dread) { ~setDread.(1) } {
+                    if(name == \dread) { ~setDread.(1, 0) } {
                         s.sendMsg('/n_set', ~levers[name], \hold, 0);
                     };
                     (name ++ " automatic").postln;

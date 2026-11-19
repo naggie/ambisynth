@@ -68,7 +68,7 @@ s.waitForBoot {
 
     // too big for one OSC packet (360 sines), which {}.play sends it in;
     // load goes through a def file
-    SynthDef(\thx, {
+    SynthDef(\thx, { |quit = 0|
         var outerEnv = EnvGen.kr(Env([0, 0.1, 1], [9.5, 4], [2, 4]));
         var ampEnv = EnvGen.kr(
             Env([0, 0.12, 0.17, 1, 1, 0], [3, 8.5, 5.5, 5, 7], [2, 0, 1.5, 0, -1]),
@@ -95,7 +95,8 @@ s.waitForBoot {
         });
         snd = BLowPass.ar(snd, 1200 + (outerEnv * 8800), 1.4, (0.75 + (0.45 * outerEnv)) * ampEnv);
         snd = BLowShelf.ar(snd, 120, 1, 15);
-        Out.ar(0, Limiter.ar(snd, 0.95));
+        // quit: set to 1 by the wrapper on Ctrl+C, fades out over ~2 s
+        Out.ar(0, Limiter.ar(snd, 0.95) * (1 - quit).lag(2));
     }).load(s);
     s.sync;
     Synth(\thx);

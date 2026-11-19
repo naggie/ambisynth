@@ -288,7 +288,7 @@
     Out.ar(out, ((sig * 0.5) + verb) * amt * db.dbamp);
 }));
 
-~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0|
+~defs = ~defs.add(SynthDef(\master, { |in, win, gin, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0, quit = 0|
     var weather = In.ar(win, 2);
     // layers: how many background layers are playing, set by their routines.
     // The drone drops 3 dB per layer, up to 6, lagged over their slow fades.
@@ -320,8 +320,10 @@
     // flat; sqrt(0.5) keeps the power of the decorrelated sum.
     sig = (LPF.ar(LPF.ar(sig, 120), 120).sum * 0.5.sqrt)
         + HPF.ar(HPF.ar(sig, 120), 120);
-    // 4 dB down toward fullness 0, where only the background is left
-    Out.ar(out, Limiter.ar(sig * gain.lag(20) * In.kr(fbus).linlin(0, 0.2, -4, 0).dbamp, 0.9));
+    // 4 dB down toward fullness 0, where only the background is left.
+    // quit: set to 1 by the wrapper on Ctrl+C, fades out over ~2 s
+    Out.ar(out, Limiter.ar(sig * gain.lag(20) * In.kr(fbus).linlin(0, 0.2, -4, 0).dbamp, 0.9)
+        * (1 - quit).lag(2));
 }));
 
 

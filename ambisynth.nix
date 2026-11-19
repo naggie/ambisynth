@@ -14,6 +14,8 @@
 # The interactive subcommands send OSC to the playing sclang on its own port,
 # 57130 (see the .scd), which only accepts messages from localhost.
 # On darwin sclang comes from the official app bundle (../supercollider-app.nix).
+# Playing stops any other ambisynth player first (they share scsynth's port),
+# fades out on Ctrl+C, and follows the default output device.
 {
   callPackage,
   coreutils,
@@ -22,9 +24,12 @@
   liblo,
   opus-tools,
   pipewire,
+  procps,
   stdenvNoCC,
   supercollider,
+  switchaudio-osx,
   symlinkJoin,
+  wireplumber,
   writeShellApplication,
 }:
 
@@ -32,10 +37,18 @@ let
   supercolliderApp = callPackage ../supercollider-app.nix { };
   # on linux sclang boots scsynth from PATH ("exec: scsynth: not found"
   # without it); the darwin bundle finds its own
-  playInputs = lib.optionals stdenvNoCC.isLinux [
+  playInputs = [
+    coreutils
+    liblo
+    procps
+  ]
+  ++ lib.optionals stdenvNoCC.isLinux [
+    pipewire
     pipewire.jack
     supercollider
-  ];
+    wireplumber
+  ]
+  ++ lib.optionals stdenvNoCC.isDarwin [ switchaudio-osx ];
   setup =
     if stdenvNoCC.isDarwin then
       # plays through CoreAudio's default output. No QT_QPA_PLATFORM: the
@@ -43,6 +56,11 @@ let
       ''
         sclang=${supercolliderApp}/Applications/SuperCollider.app/Contents/MacOS/sclang
         play=()
+        output() { SwitchAudioSource -c -t output; }
+        # scsynth stays on the device it booted on, so a switch takes a
+        # restart; the piece starts over
+        # (after scsynth's /quit, a moment for its port to free)
+        follow() { stop; sleep 1; start; }
       ''
     else
       # scsynth talks JACK; pw-jack points it at PipeWire. sclang is a Qt
@@ -51,20 +69,85 @@ let
         export QT_QPA_PLATFORM=offscreen
         sclang=sclang
         play=(pw-jack)
+        output() { wpctl inspect @DEFAULT_AUDIO_SINK@ | sed -n 's/^ *\*\{0,1\} *node.name = "\(.*\)"$/\1/p'; }
+        # scsynth links itself to the default sink at boot and the links stay
+        # put when the default changes, so move them
+        follow() {
+            # links to a device that went away went with it
+            pw-link -d SuperCollider:out_1 "$1:playback_FL" 2>/dev/null || :
+            pw-link -d SuperCollider:out_2 "$1:playback_FR" 2>/dev/null || :
+            pw-link SuperCollider:out_1 "$2:playback_FL" || echo "ambisynth: cannot link to $2" >&2
+            pw-link SuperCollider:out_2 "$2:playback_FR" || echo "ambisynth: cannot link to $2" >&2
+        }
+      ''
+      + ''
+        # play <scd>: plays in the background so that this script can stop
+        # other players first (they all use scsynth's port 57110), fade out on
+        # Ctrl+C or SIGTERM, and follow the default output device. sclang and
+        # scsynth, as background jobs, ignore the Ctrl+C SIGINT
+        start() {
+            "''${play[@]}" "$sclang" "$scd" &
+            sc=$!
+        }
+        stop() {
+            # quit is a master control; /n_set on group 0 reaches every node
+            oscsend localhost 57110 /n_set isf 0 quit 1
+            sleep 2.5
+            # sclang leaves scsynth running when killed
+            oscsend localhost 57110 /quit
+            kill "$sc" 2>/dev/null || :
+            wait "$sc" || :
+        }
+        play() {
+            scd=$1
+            # other players: no arguments after the command (renders and
+            # subcommands have some, and are left alone)
+            pids=$(pgrep -f '/bin/ambisynth-(drone|drone-interactive|thx)$') || [ $? -eq 1 ]
+            others=()
+            for pid in $pids; do
+                [ "$pid" = $$ ] || others+=("$pid")
+            done
+            # SIGTERM: they fade out and quit in ~3 s. Any that has already
+            # exited is fine
+            kill "''${others[@]}" 2>/dev/null || :
+            for _ in $(seq 50); do
+                alive=0
+                for pid in "''${others[@]}"; do
+                    if kill -0 "$pid" 2>/dev/null; then alive=1; fi
+                done
+                [ $alive -eq 1 ] || break
+                sleep 0.2
+            done
+            # no default output (all unplugged) reads as ""
+            dev=$(output) || dev=""
+            start
+            trap 'stop; exit 0' INT TERM
+            while kill -0 "$sc" 2>/dev/null; do
+                sleep 2
+                now=$(output) || now=""
+                if [ -n "$now" ] && [ "$now" != "$dev" ]; then
+                    follow "$dev" "$now"
+                    dev=$now
+                fi
+            done
+            # thx exits by itself, leaving scsynth
+            oscsend localhost 57110 /quit
+            wait "$sc"
+        }
       '';
 
   ambisynth-drone = writeShellApplication {
     name = "ambisynth-drone";
     # coreutils: GNU mktemp on darwin too
     runtimeInputs = [
-      coreutils
       ffmpeg-headless
       opus-tools
     ]
     ++ playInputs;
     text = setup + ''
       if [ $# -eq 0 ]; then
-          exec "''${play[@]}" "$sclang" ${./ambient-drone.scd}
+          play ${./ambient-drone.scd}
+          exit
       fi
 
       # NRT renders FLAC, then opusenc converts. The temp files sit beside the
@@ -85,11 +168,11 @@ let
 
   ambisynth-drone-interactive = writeShellApplication {
     name = "ambisynth-drone-interactive";
-    runtimeInputs = [ liblo ] ++ playInputs;
+    runtimeInputs = playInputs;
     text = setup + ''
       case "''${1:-}" in
       "")
-          exec "''${play[@]}" "$sclang" ${./ambient-drone-interactive.scd}
+          play ${./ambient-drone-interactive.scd}
           ;;
       set-dread)
           exec oscsend localhost 57130 /dread f "''${2:?usage: ambisynth-drone-interactive set-dread <0-1>}"
@@ -115,7 +198,7 @@ let
     name = "ambisynth-thx";
     runtimeInputs = playInputs;
     text = setup + ''
-      exec "''${play[@]}" "$sclang" ${./thx.scd}
+      play ${./thx.scd}
     '';
   };
 in

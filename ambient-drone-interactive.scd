@@ -524,7 +524,7 @@
     Out.ar(out, ((sig * 0.5) + verb) * amp * db.dbamp);
 }));
 
-~defs = ~defs.add(SynthDef(\master, { |in, win, gin, dbus = 0, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0|
+~defs = ~defs.add(SynthDef(\master, { |in, win, gin, dbus = 0, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0, quit = 0|
     var dread = In.kr(dbus).lag(20);
     var weather = In.ar(win, 2);
     // layers: how many background layers are playing, set by their routines.
@@ -577,9 +577,10 @@
     // 4 dB down toward fullness 0, where only the background is left. 5 dB
     // down at full dread: rumble, cellos and events peaked at +3.8 dBFS
     // pre-limiter, over 0.9 in 21% of 100 ms windows (6% without the
-    // cellos), and the limiter pumped; 4 dB left 0.1%, 5 dB none
+    // cellos), and the limiter pumped; 4 dB left 0.1%, 5 dB none.
+    // quit: set to 1 by the wrapper on Ctrl+C, fades out over ~2 s
     Out.ar(out, Limiter.ar(sig * gain.lag(20) * In.kr(fbus).linlin(0, 0.2, -4, 0).dbamp
-        * (-5 * dread).dbamp, 0.9));
+        * (-5 * dread).dbamp, 0.9) * (1 - quit).lag(2));
 }));
 
 

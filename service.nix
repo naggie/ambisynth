@@ -1,8 +1,8 @@
-# ambisynth-drone-interactive as a user service, playing for as long as
-# naggie's desktop session runs. Other ambisynth players started by hand stop
-# it (they share scsynth's port), and it stays stopped until the next login or
-# `systemctl --user start ambisynth-drone`. set-dread and play-sound reach it
-# as usual.
+# ambisynth-drone-interactive as a user service, off by default: start it
+# with `systemctl --user start ambisynth-drone`, and it stops with naggie's
+# desktop session. Other ambisynth players started by hand stop it (they
+# share scsynth's port). The set-* and play-sound subcommands reach it as
+# usual.
 { pkgs, ... }:
 let
   ambisynth = pkgs.callPackage ./ambisynth.nix { };
@@ -10,11 +10,10 @@ in
 {
   systemd.user.services.ambisynth-drone = {
     description = "ambisynth interactive drone";
-    wantedBy = [ "graphical-session.target" ];
     partOf = [ "graphical-session.target" ];
     wants = [ "wireplumber.service" ];
     after = [ "wireplumber.service" ];
-    # user units are installed for every user; tania's session stays quiet
+    # user units are installed for every user; only naggie's runs
     unitConfig.ConditionUser = "naggie";
     serviceConfig = {
       # wireplumber running is not a sink existing (see startup-jingle.nix):

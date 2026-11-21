@@ -37,11 +37,13 @@ in
     };
   };
 
-  # Holds the drone at full dread while running (a deck key on orcbrute). A
-  # set-dread holds for a minute, so it is resent every 30 s; on stop the
-  # trap sets it back to 0 instead of waiting for the hold to lapse. Bound to
-  # the drone: starting this starts it, stopping it stops this first (After=
-  # reverses on stop, so the reset reaches a live drone).
+  # Holds the drone at full dread while running (a deck key on orcbrute).
+  # set-dread is resent every second: a drone started alongside this (or
+  # restarted) ignores OSC until sclang is up, and would otherwise sit at its
+  # default until the next resend. On stop the trap sets it back to 0 instead
+  # of waiting for the hold to lapse. Bound to the drone: starting this starts
+  # it, stopping it stops this first (After= reverses on stop, so the reset
+  # reaches a live drone).
   systemd.user.services.ambisynth-dread = {
     description = "ambisynth drone held at full dread";
     bindsTo = [ "ambisynth-drone.service" ];
@@ -54,10 +56,7 @@ in
       trap '${ambisynth}/bin/ambisynth-drone-interactive set-dread 0' EXIT
       while true; do
         ${ambisynth}/bin/ambisynth-drone-interactive set-dread 1
-        # bash runs traps only between commands; wait returns on a signal,
-        # a foreground sleep would delay the reset up to 30 s
-        sleep 30 &
-        wait $!
+        sleep 1
       done
     '';
   };

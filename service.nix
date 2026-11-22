@@ -60,4 +60,31 @@ in
       done
     '';
   };
+
+  # Plays an event sound for each journal entry at warning or worse, harsher
+  # the more severe (Peep's events, see ambisynth.nix). Follows every journal
+  # naggie can read (system and user, via systemd-journal). Bound to the drone
+  # like ambisynth-dread (a deck key on orcbrute).
+  systemd.user.services.ambisynth-journal = {
+    description = "ambisynth sounds for journal warnings and errors";
+    bindsTo = [ "ambisynth-drone.service" ];
+    after = [ "ambisynth-drone.service" ];
+    unitConfig.ConditionUser = "naggie";
+    serviceConfig.ExecStart = pkgs.writeShellScript "ambisynth-journal" ''
+      set -eo pipefail
+      # --lines=0: new entries only, not a burst of the backlog on start
+      ${pkgs.systemd}/bin/journalctl --follow --lines=0 --priority=warning \
+          --output=json --output-fields=PRIORITY |
+          ${pkgs.jq}/bin/jq --unbuffered -r .PRIORITY |
+          while read -r priority; do
+              case $priority in
+              0 | 1) sound=screech ;; # emerg, alert
+              2) sound=clang ;; # crit
+              3) sound=bonk ;; # err
+              4) sound=pop ;; # warning
+              esac
+              ${ambisynth}/bin/ambisynth-drone-interactive play-sound "$sound"
+          done
+    '';
+  };
 }

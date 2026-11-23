@@ -46,14 +46,15 @@
 // beeps), and a Geiger counter (ticks above 0.2, after darksky.io; as
 // pitched tinks, taps and counter-like noise bursts it never fit).
 //
-// Events, after Peep (Gilfix and Couch, LISA 2000): an OSC /sound <name>
-// plays a short industrial sound by name, a random variant each time:
+// Events, after Peep (Gilfix and Couch, LISA 2000): an OSC /sound <level>
+// takes a Python logging level (critical, error, warning, info, debug) and
+// plays a short industrial sound picked for it, a random variant each time:
 // click (soft tick), bonk (struck metal), clang (heavy pipe struck),
 // screech (metal on metal), scrape (metal dragged), hiss (air or steam let
-// go), pop (relay or pneumatic). Each has its own
-// small reverb and joins after the master low-pass so it stays clear. The
-// drone gets quieter as events come in: up to 10 dB at 30 a minute, averaged
-// over about a minute. Past 12 in a second, events are dropped.
+// go), pop (relay or pneumatic). One plays at a time, from a queue of 3
+// ordered by severity. They share a distant reverb and join after the
+// master low-pass so they stay clear. The drone gets quieter as events
+// play: up to 10 dB at 30 a minute, averaged over about a minute.
 //
 // This is the live, controllable copy of ambient-drone.scd, which stays
 // fixed (no dread, no events) and also renders. Usage: `sclang
@@ -344,7 +345,7 @@
     var sig = (Ringz.ar(pulse, f, 0.008) * 0.2) + (Ringz.ar(pulse, f * Rand(0.3, 0.45), 0.012) * 0.1);
     sig = Pan2.ar(LPF.ar(sig, 5000), Rand(-0.4, 0.4));
     Line.kr(0, 0, 2, doneAction: 2);
-    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.3, 0.5, 0.5) * db.dbamp);
+    Out.ar(out, sig * db.dbamp);
 }));
 
 // bonk: struck metal, the modes of a free bar (1, 2.756, 5.404, 8.933) at a
@@ -356,7 +357,7 @@
         [1.5, 0.8, 0.4, 0.2] * Rand(0.4, 1)], exc * 0.05);
     sig = Pan2.ar(sig, Rand(-0.5, 0.5));
     Line.kr(0, 0, 5, doneAction: 2);
-    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.35, 0.8, 0.4) * db.dbamp);
+    Out.ar(out, sig * db.dbamp);
 }));
 
 // screech: metal dragged on metal, stick-slip pulses at a jittery 300-700 Hz
@@ -371,7 +372,7 @@
         [0.3, 0.25, 0.2, 0.15]], exc * 0.02);
     sig = Pan2.ar(HPF.ar(sig, 600), Rand(-0.5, 0.5));
     Line.kr(0, 0, dur + 4, doneAction: 2);
-    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.4, 0.9, 0.4) * db.dbamp);
+    Out.ar(out, sig * db.dbamp);
 }));
 
 // clang: a heavy steel pipe or girder struck. Low free-bar modes, each
@@ -385,7 +386,7 @@
         ([1, 0.7, 0.5, 0.35, 0.25] * ring) ! 2], exc * 0.03);
     sig = Pan2.ar(sig, Rand(-0.5, 0.5));
     Line.kr(0, 0, ring + 4, doneAction: 2);
-    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.45, 0.9, 0.3) * db.dbamp);
+    Out.ar(out, sig * db.dbamp);
 }));
 
 // hiss: compressed air or steam let go. Band-passed noise with turbulent
@@ -397,7 +398,7 @@
     var sig = BPF.ar(WhiteNoise.ar(1 ! 2), centre, 0.8) * LFNoise2.kr(30 ! 2).range(0.6, 1);
     sig = HPF.ar(sig, 1000) * pressure;
     Line.kr(0, 0, dur + 2, doneAction: 2);
-    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.25, 0.6, 0.5) * db.dbamp);
+    Out.ar(out, sig * db.dbamp);
 }));
 
 // pop: a relay or pneumatic pop, a sharp click over a short thump that drops
@@ -408,7 +409,7 @@
     var click = HPF.ar(Decay2.ar(Impulse.ar(0), 0.0002, 0.003) * WhiteNoise.ar, 2000) * 0.5;
     var sig = Pan2.ar(thump + click, Rand(-0.5, 0.5));
     Line.kr(0, 0, 2, doneAction: 2);
-    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.25, 0.5, 0.5) * db.dbamp);
+    Out.ar(out, sig * db.dbamp);
 }));
 
 // scrape: metal dragged slowly over metal, lower and rougher than screech:
@@ -423,7 +424,18 @@
         [0.4, 0.3, 0.25, 0.2, 0.15]], exc * 0.05) + (exc * 0.3);
     sig = Pan2.ar(LPF.ar(sig, 4000), Line.kr(Rand(-0.6, 0), Rand(0, 0.6), dur));
     Line.kr(0, 0, dur + 3, doneAction: 2);
-    Out.ar(out, FreeVerb2.ar(sig[0], sig[1], 0.35, 0.8, 0.4) * db.dbamp);
+    Out.ar(out, sig * db.dbamp);
+}));
+
+// one shared space for the events, so they sound far off in the room
+// rather than up close: dry dulled and 8 dB down under a long, dark tail.
+// Each event had its own small FreeVerb2 (room 0.25-0.45) and they sounded
+// dry and in-your-face against the drone
+~defs = ~defs.add(SynthDef(\eventverb, { |in, out = 0|
+    var dry = LPF.ar(In.ar(in, 2), 4500);
+    var wet = GVerb.ar(LPF.ar(dry.sum, 3000) * 0.5, roomsize: 60, revtime: 6, damping: 0.6,
+        inputbw: 0.4, drylevel: 0, earlyreflevel: 0.3, taillevel: 0.6);
+    Out.ar(out, (dry * -8.dbamp) + wet);
 }));
 
 // dishwasher, after theambientdishwasher.mp3: noise swelling as a spray arm
@@ -647,6 +659,7 @@
     var bus = Bus.audio(server, 2).index;
     var wbus = Bus.audio(server, 2).index;
     var gbus = Bus.audio(server, 2).index;
+    var vbus = Bus.audio(server, 2).index;
     var fbus = Bus.control(server, 1).index;
     var lbus = Bus.control(server, 2).index;
     var cbus = Bus.control(server, 3).index;
@@ -669,10 +682,12 @@
 
     ~dreadBus = dbus;
     ~activityBus = abus;
-    ~eventBus = gbus;
+    ~eventBus = vbus;
     ~emit.(['/c_set', dbus, ~dread]);
     ~masterID = ~newID.();
     ~layers = 0;
+    // to the tail before the master, after the events at the head
+    ~emit.(['/s_new', \eventverb, ~newID.(), 1, 0, \in, vbus, \out, gbus]);
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \dbus, dbus, \fbus, fbus]);
     ~levers[\fullness] = ~newID.();
     ~emit.(['/s_new', \fullness, ~levers[\fullness], 0, 0, \out, fbus]);
@@ -868,7 +883,6 @@ if(thisProcess.openUDPPort(57130).not) {
 s.options.memSize = 2 ** 18; // KB, 256 MB
 s.waitForBoot {
     var local = NetAddr("127.0.0.1", nil); // any port, localhost only
-    var recent = List.new;
     ~defs.do(_.add);
     s.sync;
     ~emit = { |msg| s.sendMsg(*msg) };
@@ -923,21 +937,49 @@ s.waitForBoot {
         pop: -48, // raw -6.6, ~ -16
     );
 
-    // events: drop past 12 in the last second, so a log storm stays a storm
-    // of a dozen sounds, not a wall of noise
+    // severity, after Python's logging level names, most severe first, and
+    // the sounds each picks from at random
+    ~levels = [
+        critical: [\screech, \clang],
+        error: [\bonk, \scrape],
+        warning: [\pop, \hiss],
+        info: [\click],
+        debug: [\click],
+    ];
+
+    // events play one at a time: the next starts when the last one's synth
+    // ends (/n_end). Overlapping events piled up into a mess. Waiting are
+    // up to 3, most severe first; a fourth bumps the least severe, or is
+    // dropped if it is no more severe than all of them
     ~eventRate = 0;
+    ~queue = List.new; // [rank, sound]
+    ~playing = nil;
+    ~next = {
+        if(~playing.isNil and: { ~queue.notEmpty }) {
+            var name = ~queue.removeAt(0)[1];
+            var id = ~newID.();
+            ~playing = id;
+            ~eventRate = ~eventRate + 1;
+            s.sendMsg('/s_new', name, id, 0, 0, \out, ~eventBus, \db, ~eventDb[name]);
+            // a lost /n_end must not stall the queue: the longest event
+            // (clang) lives 9 s
+            SystemClock.sched(15, { if(~playing == id) { ~playing = nil; ~next.() }; nil });
+        };
+    };
+    OSCdef(\eventEnd, { |msg|
+        if(msg[1] == ~playing) { ~playing = nil; ~next.() };
+    }, '/n_end', s.addr);
     OSCdef(\sound, { |msg|
-        var name = msg[1].asSymbol;
-        var now = Main.elapsedTime;
-        while { recent.notEmpty and: { now - recent.first > 1 } } { recent.removeAt(0) };
-        case
-            { ~eventDb[name].isNil } { ("unknown sound" + name).postln }
-            { recent.size >= 12 } { }
-            {
-                recent.add(now);
-                ~eventRate = ~eventRate + 1;
-                s.sendMsg('/s_new', name, ~newID.(), 0, 0, \out, ~eventBus, \db, ~eventDb[name]);
+        var level = msg[1].asSymbol;
+        var rank = ~levels.indexOf(level);
+        if(rank.isNil) { ("unknown level" + level).postln } {
+            var at = ~queue.detectIndex { |e| e[0] > rank } ? ~queue.size;
+            if(at < 3) {
+                ~queue.insert(at, [rank, ~levels[rank + 1].choose]);
+                if(~queue.size > 3) { ~queue.pop };
             };
+            ~next.();
+        };
     }, '/sound', local);
 
     // activity: events per minute, decaying with a ~60 s time constant; 30 a

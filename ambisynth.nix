@@ -12,9 +12,10 @@
 #   ambisynth-drone-interactive set-engine <0-1>    engine-room hum level
 # Each set holds its control for a minute after the last one, then it goes
 # back to automatic: dread 0, the others wandering on their own.
-#   ambisynth-drone-interactive play-sound <name>  event: click, bonk, clang,
-#                                                  screech, scrape, hiss, pop
-#   ambisynth-drone-interactive play-sound         list the sounds
+#   ambisynth-drone-interactive play-sound <level>  event at a Python logging
+#                                                   level: critical, error,
+#                                                   warning, info, debug
+#   ambisynth-drone-interactive play-sound          list the levels
 # ambisynth-thx plays thx.scd, a recreation of the THX Deep Note, once.
 # The interactive subcommands send OSC to the playing sclang on its own port,
 # 57130 (see the .scd), which only accepts messages from localhost.
@@ -202,13 +203,13 @@ let
           if [ -z "''${2:-}" ]; then
               # names straight from the level table in the .scd, so the list
               # cannot drift from what sclang accepts
-              sed -n '/~eventDb = (/,/);/s/^ *\([a-z]*\):.*/\1/p' ${./ambient-drone-interactive.scd}
+              sed -n '/~levels = \[/,/\];/s/^ *\([a-z]*\):.*/\1/p' ${./ambient-drone-interactive.scd}
               exit 0
           fi
           exec oscsend localhost 57130 /sound s "$2"
           ;;
       *)
-          echo "usage: ambisynth-drone-interactive [set-dread|set-fullness|set-cello|set-engine <0-1> | play-sound <name>]" >&2
+          echo "usage: ambisynth-drone-interactive [set-dread|set-fullness|set-cello|set-engine <0-1> | play-sound <level>]" >&2
           exit 2
           ;;
       esac

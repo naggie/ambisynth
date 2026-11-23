@@ -169,7 +169,12 @@ let
       ffmpeg -v error -y -i "$flac" -lavfi \
           "aresample=4000,showspectrumpic=s=1400x1400:legend=0:mode=combined:color=magma:scale=log:fscale=log:drange=70" \
           -frames:v 1 -q:v 2 "$cover"
-      opusenc --quiet --bitrate 128 --picture "$cover" "$flac" "$1"
+      # Tags match thx-deep-note.opus in the music library. Without them
+      # navidrome files the render under [Unknown Artist]/[Unknown Album]
+      opusenc --quiet --bitrate 128 --picture "$cover" \
+          --title "Ambient Drone" --artist naggie --album ambient-drone \
+          --genre Ambient --comment ALBUMARTIST=naggie --comment tracknumber=1 \
+          "$flac" "$1"
     '';
   };
 

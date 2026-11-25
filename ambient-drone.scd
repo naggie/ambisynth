@@ -67,7 +67,7 @@
 ~defs = ~defs.add(SynthDef(\fullness, { |out = 0|
     var low = Dwrand([0, Dwhite(-0.2, 0.6, 1)], [0.4, 0.6], 1);
     var high = Dwhite(0.4, 1.2, 1);
-    var level = Dstutter(2, Drand([Dseq([low, high], inf), Dseq([high, low], inf)], 1));
+    var level = Ddup(2, Drand([Dseq([low, high], inf), Dseq([high, low], inf)], 1));
     var dur = Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]);
     Out.kr(out, DemandEnvGen.kr(level, dur, 3).clip(0, 1));
 }));
@@ -78,7 +78,7 @@
 // which with the fades has it up ~10% of the time (simulated over 200 h): a
 // steady string chord all the time would tire. Was 30%, on 25-36%: too much
 ~defs = ~defs.add(SynthDef(\cello, { |out = 0|
-    var level = Dseq([0, 0, Dstutter(2, Dwrand([0, Dwhite(0.4, 1, 1)], [0.92, 0.08], inf))]);
+    var level = Dseq([0, 0, Ddup(2, Dwrand([0, Dwhite(0.4, 1, 1)], [0.92, 0.08], inf))]);
     var dur = Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]);
     Out.kr(out, DemandEnvGen.kr(level, dur, 3));
 }));

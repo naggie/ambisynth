@@ -101,7 +101,7 @@
 ~defs = ~defs.add(SynthDef(\fullness, { |out = 0, hold = 0, value = 0|
     var low = Dwrand([0, Dwhite(-0.2, 0.6, 1)], [0.4, 0.6], 1);
     var high = Dwhite(0.4, 1.2, 1);
-    var level = Dstutter(2, Drand([Dseq([low, high], inf), Dseq([high, low], inf)], 1));
+    var level = Ddup(2, Drand([Dseq([low, high], inf), Dseq([high, low], inf)], 1));
     var dur = Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]);
     Out.kr(out, ~lever.(DemandEnvGen.kr(level, dur, 3).clip(0, 1), hold, value));
 }));
@@ -115,8 +115,8 @@
 // the time, so up ~25%: full dread is not always cellos
 ~defs = ~defs.add(SynthDef(\cello, { |out = 0, hold = 0, value = 0|
     var dur = { Dseq([Dwhite(300, 540, 1), Dseq([Dwhite(180, 540, 1), Dwhite(300, 540, 1)], inf)]) };
-    var calm = Dseq([0, 0, Dstutter(2, Dwrand([0, Dwhite(0.4, 1, 1)], [0.92, 0.08], inf))]);
-    var dread = Dseq([0, 0, Dstutter(2, Dwrand([0, 1], [0.8, 0.2], inf))]);
+    var calm = Dseq([0, 0, Ddup(2, Dwrand([0, Dwhite(0.4, 1, 1)], [0.92, 0.08], inf))]);
+    var dread = Dseq([0, 0, Ddup(2, Dwrand([0, 1], [0.8, 0.2], inf))]);
     // an override sets both channels
     Out.kr(out, ~lever.([DemandEnvGen.kr(calm, dur.value, 3), DemandEnvGen.kr(dread, dur.value, 3)], hold, value));
 }));

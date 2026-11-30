@@ -7,8 +7,8 @@ No earlier user needs exist to reuse. Related existing behaviour:
 `ambisynth-drone <file.opus>` already renders 2 h of audio offline
 (`ambisynth.nix`).
 
-1. N1: As an ambisynth listener, I want to watch a picture of the
-   interactive drone in a browser as it plays live, so that what I see
+1. N1: As an ambisynth listener, I want a picture of the interactive drone
+   in a browser, coming up whenever the drone plays live, so that what I see
    follows what I hear
 2. N2: As an ambisynth publisher, I want to render an audio-visual video of
    ambisynth, as long as I ask for in hours, for YouTube and for local

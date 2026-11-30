@@ -62,6 +62,17 @@
 
 let
   supercolliderApp = callPackage ./supercollider-app.nix { };
+  # the pieces in one directory: both drones load dronelib.scd from beside
+  # themselves, which ${./file} (one store path per file) would break
+  scd = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./ambient-drone-interactive.scd
+      ./ambient-drone.scd
+      ./dronelib.scd
+      ./thx.scd
+    ];
+  };
   # on linux sclang boots scsynth from PATH ("exec: scsynth: not found"
   # without it); the darwin bundle finds its own
   playInputs = [
@@ -175,7 +186,7 @@ let
     ++ playInputs;
     text = setup + ''
       if [ $# -eq 0 ]; then
-          play ${./ambient-drone.scd}
+          play ${scd}/ambient-drone.scd
           exit
       fi
 
@@ -184,7 +195,7 @@ let
       flac=$(mktemp --suffix=.flac -p "$(dirname "$1")")
       cover=$(mktemp --suffix=.jpg -p "$(dirname "$1")")
       trap 'rm -f "$flac" "$cover"' EXIT
-      "$sclang" ${./ambient-drone.scd} "$flac"
+      "$sclang" ${scd}/ambient-drone.scd "$flac"
       # cover art: spectrogram of this render, log frequency up to 2 kHz.
       # Resampled to 4 kHz first: showspectrumpic's start/stop options left
       # the partials squashed into the bottom few pixels
@@ -206,7 +217,7 @@ let
     text = setup + ''
       case "''${1:-}" in
       "")
-          play ${./ambient-drone-interactive.scd}
+          play ${scd}/ambient-drone-interactive.scd
           ;;
       set-dread)
           exec oscsend localhost 57130 /dread f "''${2:?usage: ambisynth-drone-interactive set-dread <0-1>}"
@@ -224,7 +235,7 @@ let
           if [ -z "''${2:-}" ]; then
               # names straight from the level table in the .scd, so the list
               # cannot drift from what sclang accepts
-              sed -n '/~levels = \[/,/\];/s/^ *\([a-z]*\):.*/\1/p' ${./ambient-drone-interactive.scd}
+              sed -n '/~levels = \[/,/\];/s/^ *\([a-z]*\):.*/\1/p' ${scd}/ambient-drone-interactive.scd
               exit 0
           fi
           exec oscsend localhost 57130 /sound s "$2"
@@ -241,7 +252,7 @@ let
     name = "ambisynth-thx";
     runtimeInputs = playInputs;
     text = setup + ''
-      play ${./thx.scd}
+      play ${scd}/thx.scd
     '';
   };
 

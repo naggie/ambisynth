@@ -40,8 +40,12 @@ the default output device. Linux plays through PipeWire's JACK; macOS takes
 ## Files
 
 - `ambisynth.nix` builds the commands; its header documents them in full
-- `ambient-drone.scd`, `ambient-drone-interactive.scd`, `thx.scd` are the
-  pieces, each documented at the top
+- `dronelib.scd` is the instrument: synths, tables, the schedule
+  (`~start`) and the live and offline runners (`~play`, `~render`)
+- `ambient-drone.scd` plays the instrument as it is, and renders;
+  `ambient-drone-interactive.scd` adds the live controls (dread, lever
+  overrides over OSC) and the event sounds. `thx.scd` stands alone. Each is
+  documented at the top
 - `visualiser/` is the page, `main.js` documents the scene
 - `docs/ambisynth-visualiser/` holds the staged design docs for wiring the
   visualiser to the synth and rendering video

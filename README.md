@@ -94,3 +94,8 @@ relaxing sky, background music for work
   halves
 - `docs/ambisynth-visualiser/` holds the staged design docs for wiring the
   visualiser to the synth and rendering video
+
+## Licence
+
+GPLv3 or later, see `LICENSE`. three.js, fetched at build time and served
+with the visualiser, is MIT licensed.

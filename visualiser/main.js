@@ -854,8 +854,8 @@ function frame(timestamp) {
   s.uRain.value = state.rain;
   s.uCello.value = state.cello;
   // the clouds drift on the wind, faster with dread
-  s.uWind.value.x += dt * (0.03 + 0.05 * state.dread);
-  s.uWind.value.y -= dt * 0.01;
+  s.uWind.value.x += dt * (0.015 + 0.025 * state.dread);
+  s.uWind.value.y -= dt * 0.005;
   s.uFlash.value = flash;
   s.uBolt.value = bolt;
   s.uBoltSeed.value = fx.boltSeed;

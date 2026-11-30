@@ -669,27 +669,22 @@ const rain = new THREE.LineSegments(
       varying float vAlpha;
       void main() {
         float top = 12.0;
-        float fall = 16.0;
-        float y = top - mod(position.z * top + uTime * fall, top);
+        float y = top - mod(position.z * top + uTime * 16.0, top);
         // wind: a slowly swelling breeze plus gusts that sweep across the
         // field in waves, left to right and from the back; as slope, metres
         // sideways per metre fallen
         float gust = 0.5 + 0.5 * sin(uTime * 0.5 - position.x * 0.12 + position.y * 0.05);
         float slope = 0.1 + 0.08 * sin(uTime * 0.07) + 0.45 * gust * gust * gust;
-        vec3 drop = vec3(position.x - 3.0 + slope * (top - y), y, position.y);
-        // the streak is how far the drop moves in 1/25 s (a camera's blur),
-        // so gusts lengthen and lean it
-        vec3 p = drop - vec3(slope * fall, -fall, 0.0) * 0.04 * aEnd;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        // farther drops fainter, as if thinner
-        vAlpha = (1.0 - aEnd * 0.9) * uRain * clamp(8.0 / -mv.z, 0.15, 1.0);
-        gl_Position = projectionMatrix * mv;
+        float fallen = top - y - aEnd * 0.6;
+        vec3 p = vec3(position.x - 3.0 + slope * fallen, y + aEnd * 0.6, position.y);
+        vAlpha = (1.0 - aEnd * 0.9) * uRain;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
     fragmentShader: `
       varying float vAlpha;
       void main() {
-        gl_FragColor = vec4(vec3(0.6, 0.8, 1.0), vAlpha * 0.09);
+        gl_FragColor = vec4(vec3(0.6, 0.8, 1.0), vAlpha * 0.07);
       }
     `,
     transparent: true,
@@ -830,6 +825,8 @@ function frame(timestamp) {
   // a bolt flickers as it fades, as return strokes do
   const bolt = fx.bolt * (Math.random() < 0.6 ? 1 : 0.1);
   const beat = heartbeat(dt);
+  // no rain with dread: it dries up by dread 0.5
+  const raining = state.rain * (1 - THREE.MathUtils.smoothstep(state.dread, 0, 0.5));
 
   // fullness 0 puts the sun well below the horizon, 1 high in the view
   const elevation = THREE.MathUtils.lerp(-0.25, 0.42, state.fullness);
@@ -866,8 +863,8 @@ function frame(timestamp) {
   s.uDay.value = day;
   s.uTime.value = t;
   // cloud cover swells and thins over a few minutes, and rain brings more
-  s.uCover.value = Math.min(0.4 + 0.15 * Math.sin(t / 90) + 0.45 * state.rain, 1);
-  s.uRain.value = state.rain;
+  s.uCover.value = Math.min(0.4 + 0.15 * Math.sin(t / 90) + 0.45 * raining, 1);
+  s.uRain.value = raining;
   s.uCello.value = state.cello;
   // the clouds drift on the wind, faster with dread
   s.uWind.value.x += dt * (0.015 + 0.025 * state.dread);
@@ -891,7 +888,7 @@ function frame(timestamp) {
   f.uFlash.value = flash;
 
   rain.material.uniforms.uTime.value = t;
-  rain.material.uniforms.uRain.value = state.rain;
+  rain.material.uniforms.uRain.value = raining;
 
 
   bloom.strength = 0.5 + beat * 0.9 + flash * 0.5 + bolt * 0.5;

@@ -10,8 +10,15 @@ consumes it as a flake input.
 
 `nix run` or install `packages.<system>.default` for:
 
-- `ambisynth-drone` plays `ambient-drone.scd` until Ctrl+C;
-  `ambisynth-drone <file.opus>` renders 2 h to that file
+- `ambisynth-drone` plays `ambient-drone.scd` until Ctrl+C
+- `ambisynth-render-audio <out.opus> [hours]` renders it offline, 2 h
+  unless hours is given, and writes `<out>.jsonl` beside it: the
+  instrument's state (dread, fullness, cello, engine, activity, rain), one
+  line per video frame at 30 fps
+- `ambisynth-render-video <render.opus> [out.mkv]` (Linux) makes a 4K
+  30 fps AV1 video from a render's `.opus` and `.jsonl`: the visualiser is
+  stepped frame by frame from the state, so no frame is dropped. On
+  orcbrute it runs at 35-55 fps, so 2 h of video takes about 1.5 h
 - `ambisynth-drone-interactive` plays `ambient-drone-interactive.scd`, the
   live, controllable copy. While it plays:
   - `ambisynth-drone-interactive set-dread|set-fullness|set-cello|set-engine <0-1>`
@@ -46,6 +53,9 @@ the default output device. Linux plays through PipeWire's JACK; macOS takes
   `ambient-drone-interactive.scd` adds the live controls (dread, lever
   overrides over OSC) and the event sounds. `thx.scd` stands alone. Each is
   documented at the top
-- `visualiser/` is the page, `main.js` documents the scene
+- `visualiser/` is the page, `main.js` documents the scene and its render
+  mode
+- `state-jsonl.py` and `render-video.py` are the render commands' Python
+  halves
 - `docs/ambisynth-visualiser/` holds the staged design docs for wiring the
   visualiser to the synth and rendering video

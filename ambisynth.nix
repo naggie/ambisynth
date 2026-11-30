@@ -13,10 +13,15 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
-# ambisynth: generative ambient drone, three commands.
-# ambisynth-drone plays ambient-drone.scd:
-#   ambisynth-drone              play until Ctrl+C
-#   ambisynth-drone <file.opus>  render 2 h to that file
+# ambisynth: generative ambient drone and its visualiser.
+# ambisynth-drone plays ambient-drone.scd until Ctrl+C.
+# ambisynth-render-audio <out.opus> [hours] renders it offline, 2 h unless
+# hours is given, and writes <out>.jsonl beside it: the instrument's state,
+# one line per video frame at 30 fps.
+# ambisynth-render-video <render.opus> [out.mkv] (Linux) makes a 4K 30 fps
+# AV1 video of a render from its .opus and .jsonl: the visualiser stepped
+# frame by frame from the state, so no frame is dropped however slow. Runs
+# for hours (rendering, not playing).
 # ambisynth-drone-interactive plays ambient-drone-interactive.scd, a live,
 # controllable version after Peep, the network auralizer (Gilfix and Couch,
 # LISA 2000): states as continuous sound, events as short ones.
@@ -42,9 +47,11 @@
 # fades out on Ctrl+C, and follows the default output device.
 {
   callPackage,
+  chromium,
   coreutils,
   fetchurl,
   ffmpeg-headless,
+  gawk,
   lib,
   liblo,
   opus-tools,
@@ -56,6 +63,7 @@
   supercollider,
   switchaudio-osx,
   symlinkJoin,
+  weston,
   wireplumber,
   writeShellApplication,
 }:
@@ -178,24 +186,37 @@ let
 
   ambisynth-drone = writeShellApplication {
     name = "ambisynth-drone";
+    runtimeInputs = playInputs;
+    text = setup + ''
+      play ${scd}/ambient-drone.scd
+    '';
+  };
+
+  ambisynth-render-audio = writeShellApplication {
+    name = "ambisynth-render-audio";
     # coreutils: GNU mktemp on darwin too
     runtimeInputs = [
       ffmpeg-headless
+      gawk
       opus-tools
+      python3
     ]
     ++ playInputs;
     text = setup + ''
-      if [ $# -eq 0 ]; then
-          play ${scd}/ambient-drone.scd
-          exit
-      fi
-
-      # NRT renders FLAC, then opusenc converts. The temp files sit beside the
-      # output: 2 h of 24-bit stereo FLAC is ~0.7 GB, too much for a tmpfs /tmp
-      flac=$(mktemp --suffix=.flac -p "$(dirname "$1")")
-      cover=$(mktemp --suffix=.jpg -p "$(dirname "$1")")
-      trap 'rm -f "$flac" "$cover"' EXIT
-      "$sclang" ${scd}/ambient-drone.scd "$flac"
+      out=''${1:?usage: ambisynth-render-audio <out.opus> [hours, default 2]}
+      seconds=$(awk -v h="''${2:-2}" 'BEGIN { printf "%d", h * 3600 }')
+      # NRT renders FLAC with the instrument's state on six more channels,
+      # then opusenc converts the stereo and the state becomes <out>.jsonl
+      # for ambisynth-render-video. The temp files sit beside the output: 2 h
+      # of 24-bit FLAC is ~0.7 GB, too much for a tmpfs /tmp
+      all=$(mktemp --suffix=.flac -p "$(dirname "$out")")
+      flac=$(mktemp --suffix=.flac -p "$(dirname "$out")")
+      cover=$(mktemp --suffix=.jpg -p "$(dirname "$out")")
+      trap 'rm -f "$all" "$flac" "$cover"' EXIT
+      "$sclang" ${scd}/ambient-drone.scd "$all" "$seconds" state
+      ffmpeg -v error -y -i "$all" -af "pan=stereo|c0=c0|c1=c1" -c:a flac "$flac"
+      ffmpeg -v error -i "$all" -af "pan=6c|c0=c2|c1=c3|c2=c4|c3=c5|c4=c6|c5=c7,aresample=30" -f f32le - |
+          python3 ${./state-jsonl.py} >"''${out%.*}.jsonl"
       # cover art: spectrogram of this render, log frequency up to 2 kHz.
       # Resampled to 4 kHz first: showspectrumpic's start/stop options left
       # the partials squashed into the bottom few pixels
@@ -207,7 +228,44 @@ let
       opusenc --quiet --bitrate 128 --picture "$cover" \
           --title "Ambient Drone" --artist naggie --album ambient-drone \
           --genre Ambient --comment ALBUMARTIST=naggie --comment tracknumber=1 \
-          "$flac" "$1"
+          "$flac" "$out"
+    '';
+  };
+
+  # Linux only: weston gives the headless Chromium a GPU
+  ambisynth-render-video = writeShellApplication {
+    name = "ambisynth-render-video";
+    runtimeInputs = [
+      coreutils
+      ffmpeg-headless
+      weston
+    ];
+    text = ''
+      audio=''${1:?usage: ambisynth-render-video <render.opus> [out.mkv]}
+      state=''${audio%.*}.jsonl
+      out=''${2:-''${audio%.*}.mkv}
+      if [ ! -f "$state" ]; then
+          echo "ambisynth-render-video: no $state beside $audio (ambisynth-render-audio writes it)" >&2
+          exit 1
+      fi
+      # Chromium headless gets only SwiftShader, far too slow for 4K, and in
+      # the desktop session it would be a 4K window for hours. A headless
+      # weston with its GL renderer gives it the GPU, unseen
+      socket=ambisynth-render-$$
+      weston --backend=headless --renderer=gl --width=3840 --height=2160 \
+          --socket="$socket" --idle-time=0 >/dev/null 2>&1 &
+      weston=$!
+      trap 'kill "$weston" 2>/dev/null || :' EXIT
+      for _ in $(seq 100); do
+          [ -S "$XDG_RUNTIME_DIR/$socket" ] && break
+          sleep 0.1
+      done
+      if [ ! -S "$XDG_RUNTIME_DIR/$socket" ]; then
+          echo "ambisynth-render-video: weston did not start" >&2
+          exit 1
+      fi
+      WAYLAND_DISPLAY=$socket ${renderPython}/bin/python3 ${./render-video.py} \
+          ${visualiser} "$state" "$audio" "$out" ${chromium}/bin/chromium
     '';
   };
 
@@ -268,6 +326,8 @@ let
     tar xzf ${three} -C $out/three --strip-components=1 package/build package/examples/jsm
   '';
 
+  renderPython = python3.withPackages (ps: [ ps.playwright ]);
+
   # ES modules do not load from file://, so the page needs a server
   ambisynth-visualiser = writeShellApplication {
     name = "ambisynth-visualiser";
@@ -283,8 +343,10 @@ symlinkJoin {
   paths = [
     ambisynth-drone
     ambisynth-drone-interactive
+    ambisynth-render-audio
     ambisynth-thx
     ambisynth-visualiser
-  ];
+  ]
+  ++ lib.optionals stdenvNoCC.isLinux [ ambisynth-render-video ];
   meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;
 }

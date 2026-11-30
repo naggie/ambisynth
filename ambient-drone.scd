@@ -42,12 +42,22 @@
 // Stereo: decorrelated above 120 Hz, mono below.
 //
 // Usage: `sclang ambient-drone.scd` plays live until Ctrl+C;
-// `sclang ambient-drone.scd out.flac` renders 2 h offline (NRT) to out.flac.
+// `sclang ambient-drone.scd out.flac [seconds] [state]` renders offline
+// (NRT) to out.flac, 2 h unless seconds is given; state adds six channels
+// of the instrument's state for the video (see \tap in dronelib.scd).
 // The instrument is dronelib.scd, shared with ambient-drone-interactive.scd,
 // which adds live controls (dread, lever overrides) and event sounds; here
 // it plays untouched, with dread at 0. The notes on each part of the
 // instrument (fullness, cellos, engine room, layers) are in the library.
 (
 (thisProcess.nowExecutingPath.dirname +/+ "dronelib.scd").load;
-if(thisProcess.argv.isEmpty) { ~play.() } { ~render.(thisProcess.argv[0], 2 * 3600) };
+// a load error is printed but does not stop the script, which then sat
+// idle with nothing defined
+if(~start.isNil) { "dronelib.scd failed to load".error; 1.exit };
+// rendering: <out.flac> [seconds, default 2 h] [state: add dronelib's \tap
+// channels for the video]
+if(thisProcess.argv.isEmpty) { ~play.() } {
+    var args = thisProcess.argv;
+    ~render.(args[0], (args[1] ? (2 * 3600)).asFloat, args[2] == "state");
+};
 )

@@ -78,6 +78,9 @@
 // and /sound are only accepted from localhost.
 (
 (thisProcess.nowExecutingPath.dirname +/+ "dronelib.scd").load;
+// a load error is printed but does not stop the script, which then sat
+// idle with nothing defined
+if(~start.isNil) { "dronelib.scd failed to load".error; 1.exit };
 
 // events, by name. Each picks its own variant, carries its own small
 // reverb and frees itself; db sets the peak through the master (+39 dB)

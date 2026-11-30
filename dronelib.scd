@@ -167,7 +167,8 @@
 // drops: Dust impulses ringing a Resonz at a random pitch each, over a
 // soft hiss. The master low-pass muffles it, like rain heard from indoors.
 // Rain soothes, so it fades out with dread: none at 1
-~defs = ~defs.add(SynthDef(\rain, { |out = 0, dbus = 0, db = -34, atk = 60, rel = 60, gate = 1, amp = 1|
+// rbus: its level (0-1) added up there, for the visuals' rain (see \tap)
+~defs = ~defs.add(SynthDef(\rain, { |out = 0, dbus = 0, rbus = 0, db = -34, atk = 60, rel = 60, gate = 1, amp = 1|
     var env = EnvGen.kr(Env.asr(atk, 1, rel, \sin), gate, doneAction: 2) * (1 - In.kr(dbus).lag(20));
     var density = LFNoise2.kr(1 / 30).exprange(20, 120);
     var drops = {
@@ -175,6 +176,7 @@
         Resonz.ar(t * TRand.ar(0.2, 1, t), TExpRand.ar(600, 3000, t), 0.15)
     } ! 2;
     var hiss = BPF.ar(PinkNoise.ar(1 ! 2), 1200, 1.5) * 0.3;
+    Out.kr(rbus, env * amp);
     Out.ar(out, (drops * 4 + hiss) * env * amp * db.dbamp);
 }));
 
@@ -405,6 +407,17 @@
     Out.ar(out, ((sig * 0.5) + verb) * amp * db.dbamp);
 }));
 
+// the state the visuals show, as audio on six channels from out: dread,
+// fullness, cello (its calm lever), engine, activity and rain. Rendering,
+// these are channels 2-7 of the file beside the stereo mix, so the video
+// follows the sound to the sample. Runs last, after everything that writes
+// these buses, and clears the rain bus, which the rain synths add to
+~defs = ~defs.add(SynthDef(\tap, { |out = 0, dbus = 0, fbus = 0, cellobus = 0, ebus = 0, abus = 0, rbus = 0|
+    var rain = In.kr(rbus).clip(0, 1);
+    ReplaceOut.kr(rbus, 0);
+    Out.ar(out, K2A.ar([In.kr(dbus), In.kr(fbus), In.kr(cellobus), In.kr(ebus), In.kr(abus), rain]));
+}));
+
 ~defs = ~defs.add(SynthDef(\master, { |in, win, gin, dbus = 0, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0, quit = 0|
     var dread = In.kr(dbus).lag(20);
     var weather = In.ar(win, 2);
@@ -525,6 +538,10 @@
     var ebus = Bus.control(server, 1).index;
     var dbus = Bus.control(server, 1).index;
     var abus = Bus.control(server, 1).index;
+    var rbus = Bus.control(server, 1).index;
+    // rendering with state, ~render sets ~stateOut to output channel 2;
+    // otherwise a private bus nothing reads
+    var tapOut = ~stateOut ?? { Bus.audio(server, 6).index };
     var pcs = [0, 4, 7, 11, 6, 2, 9]; // C E G B F# D A
     var wrong = [1, 5, 10, 3, 0.5, 6.5]; // Db F Bb Eb, quarter-tones
     // short partial that fades in over 40% of its life and out over the last
@@ -548,6 +565,8 @@
     ~masterID = ~newID.();
     ~layers = 0;
     ~emit.(['/s_new', \master, ~masterID, 1, 0, \in, bus, \win, wbus, \gin, gbus, \dbus, dbus, \fbus, fbus]);
+    ~emit.(['/s_new', \tap, ~newID.(), 1, 0, \out, tapOut, \dbus, dbus, \fbus, fbus,
+        \cellobus, cellobus, \ebus, ebus, \abus, abus, \rbus, rbus]);
     ~levers[\fullness] = ~newID.();
     ~emit.(['/s_new', \fullness, ~levers[\fullness], 0, 0, \out, fbus]);
     ~levers[\cello] = ~newID.();
@@ -558,7 +577,7 @@
     ~emit.(['/s_new', \engine, ~levers[\engine], 0, 0, \out, ebus, \fbus, fbus]);
     ~emit.(['/s_new', \hum, ~newID.(), 0, 0, \out, wbus, \amp, ("c" ++ ebus).asSymbol]);
     ~emit.(['/s_new', \filler, ~newID.(), 0, 0, \out, lbus, \fbus, fbus, \ebus, ebus]);
-    ~emit.(['/s_new', \rain, ~newID.(), 0, 0, \out, wbus, \dbus, dbus, \amp, ("c" ++ lbus).asSymbol]);
+    ~emit.(['/s_new', \rain, ~newID.(), 0, 0, \out, wbus, \dbus, dbus, \rbus, rbus, \amp, ("c" ++ lbus).asSymbol]);
     ~emit.(['/s_new', \wash, ~newID.(), 0, 0, \out, wbus, \dbus, dbus, \amp, ("c" ++ (lbus + 1)).asSymbol]);
 
     ~emit.(['/s_new', \rumble, ~newID.(), 0, 0, \out, gbus, \dbus, dbus]);
@@ -671,7 +690,8 @@
                 var id = ~newID.();
                 // gaps shrink and holds grow with dread
                 (rrand(120.0, 900.0) * (1 - (0.85 * ~dread))).wait;
-                ~emit.(['/s_new', layer[0], id, 0, 0, \out, wbus, \dbus, dbus,
+                // (rbus: only rain has it; the others ignore it)
+                ~emit.(['/s_new', layer[0], id, 0, 0, \out, wbus, \dbus, dbus, \rbus, rbus,
                     \db, layer[1], \atk, fade, \rel, fade]);
                 ~layers = ~layers + 1;
                 ~emit.(['/n_set', ~masterID, \layers, ~layers]);
@@ -749,13 +769,15 @@
     };
 };
 
-// offline (NRT) to a FLAC at path, duration seconds long, then exit
-~render = { |path, duration|
-    var options = ServerOptions.new.numOutputBusChannels_(2).numInputBusChannels_(0);
+// offline (NRT) to a FLAC at path, duration seconds long, then exit. With
+// state, the file has 8 channels: the stereo mix, then \tap's six
+~render = { |path, duration, state = false|
+    var options = ServerOptions.new.numOutputBusChannels_(if(state) { 8 } { 2 }).numInputBusChannels_(0);
     var server = Server(\nrt, options: options);
     var score = List.new;
     var queue = PriorityQueue.new;
     ~defs.do { |d| score.add([0, ['/d_recv', d.asBytes]]) };
+    ~stateOut = if(state) { 2 };
     ~now = 0;
     ~emit = { |msg| score.add([~now, msg]) };
     ~fork = { |r| queue.put(~now, r) };

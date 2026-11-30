@@ -818,6 +818,13 @@ function frame(timestamp) {
   eventRate *= Math.exp(-dt / 60);
   state.activity = Math.min(eventRate / 30, 1);
 
+  draw(t, dt);
+  activityOut.value = state.activity.toFixed(2);
+  requestAnimationFrame(frame);
+}
+
+// one frame of the scene from state, at time t, dt after the last
+function draw(t, dt) {
   fx.flash *= Math.exp(-dt * 4);
   fx.glitch *= Math.exp(-dt * 3);
   fx.bolt *= Math.exp(-dt * 3);
@@ -901,9 +908,93 @@ function frame(timestamp) {
   glitch.uniforms.uNight.value = (1 - day) * (1 - state.dread);
 
   composer.render(dt);
+}
 
-  activityOut.value = state.activity.toFixed(2);
+// --- render mode -------------------------------------------------------------
 
+// ?render: for ambisynth-render-video. No panel and no clock: the driver
+// hands over the synth's recorded state a batch of frames at a time, each
+// frame is drawn at a fixed step and encoded here to AV1, and the encoded
+// chunks go back to the driver, which muxes them with the audio. Nothing is
+// timed by the wall clock, so a slow frame is late, never dropped.
+// Tried and dropped, at 4K on orcbrute (RX 9060 XT, 32 cores):
+// - WebCodecs' hardware H.264 (VA-API): a bare "Encoding error", and its
+//   flush hung, even for plain frames
+// - raw pixels out to ffmpeg: readPixels 53 ms, but 33 MB a frame took
+//   1.2 s to POST and 0.8 s over a WebSocket, and the page grew to 13 GB
+// WebCodecs' software AV1 managed ~33 fps on a test pattern, with only the
+// encoded bytes (well under 1 MB a frame) leaving the page
+if (new URLSearchParams(location.search).has("render")) {
+  panel.hidden = true;
+  let encoder;
+  let failed;
+  let fps;
+  let index = 0;
+  let pending = [];
+  // encoded chunks since the last call, each as [key, base64 of its bytes]
+  const take = () => {
+    const out = pending.map(([key, b]) => {
+      let s = "";
+      // in slices: one apply with a megabyte of arguments overflows the stack
+      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return [key, btoa(s)];
+    });
+    pending = [];
+    return out;
+  };
+  window.renderInit = async (config) => {
+    fps = config.fps;
+    const settings = {
+      codec: "av01.0.12M.08", // main profile, level 5.0 (4K30), 8 bit
+      width: renderer.domElement.width,
+      height: renderer.domElement.height,
+      framerate: fps,
+      bitrate: config.bitrate,
+      bitrateMode: "variable",
+      latencyMode: "quality",
+      hardwareAcceleration: "prefer-software",
+    };
+    if (!(await VideoEncoder.isConfigSupported(settings)).supported) {
+      throw new Error(`no AV1 encoder for ${settings.width}x${settings.height}`);
+    }
+    encoder = new VideoEncoder({
+      output: (chunk) => {
+        const b = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(b);
+        pending.push([chunk.type === "key", b]);
+      },
+      // thrown here it is lost and the codec just closes; renderBatch
+      // reports it instead
+      error: (e) => {
+        failed = e;
+      },
+    });
+    encoder.configure(settings);
+    return `${settings.width}x${settings.height}`;
+  };
+  // rows: [{dread, fullness, cello, engine, activity, rain}, ...]
+  window.renderBatch = async (rows) => {
+    for (const row of rows) {
+      if (failed) throw new Error(`encoder: ${failed.message}`);
+      Object.assign(state, row);
+      draw(index / fps, 1 / fps);
+      const frame = new VideoFrame(renderer.domElement, {
+        timestamp: Math.round((index * 1e6) / fps),
+        duration: Math.round(1e6 / fps),
+      });
+      // a keyframe every 5 s
+      encoder.encode(frame, { keyFrame: index % (fps * 5) === 0 });
+      frame.close();
+      index += 1;
+      while (encoder.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 1));
+    }
+    return take();
+  };
+  window.renderEnd = async () => {
+    await encoder.flush();
+    if (failed) throw new Error(`encoder: ${failed.message}`);
+    return take();
+  };
+} else {
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);

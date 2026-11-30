@@ -241,7 +241,7 @@ const sky = new THREE.Mesh(
         vec2 xz = p.xz * 0.035 + uWind;
         float n = fbm4(xz) * 0.7 + fbm4(xz * 3.1 + uWind * 0.6 + uTime * 0.01) * 0.3;
         float edge = mix(0.72, 0.3, uCover);
-        return smoothstep(edge, edge + 0.12, n - hf * hf * 0.2)
+        return smoothstep(edge, edge + 0.25, n - hf * hf * 0.2)
           * smoothstep(0.0, 0.05, hf) * smoothstep(1.0, 0.85, hf);
       }
 
@@ -270,7 +270,7 @@ const sky = new THREE.Mesh(
         // to several times the blue sky, and tone mapping alone clipped a
         // third of the screen to white with the disc lost in it. Blue sky
         // (~0.1) is barely touched; the disc, added later, stands out
-        col /= 1.0 + dot(col, vec3(0.2126, 0.7152, 0.0722)) * 1.5;
+        col /= 1.0 + dot(col, vec3(0.2126, 0.7152, 0.0722)) * 0.5;
         // rain closes the sky over in flat grey, a few times the zenith's
         // brightness (cloud scatters more than clear blue sky),
         // hiding the glare around the sun
@@ -332,18 +332,25 @@ const sky = new THREE.Mesh(
         // gets through the air, so red and dim at the horizon
         float r = acos(clamp(dot(d, uSun), -1.0, 1.0)) / 0.00465;
         float limb = 1.0 - 0.6 * (1.0 - sqrt(max(1.0 - r * r, 0.0)));
-        col += calm * (1.0 - uRain) * smoothstep(1.0, 0.8, r) * limb * min(sunE * sunFex, vec3(80.0)) * 0.025;
+        vec3 sunDisc = calm * (1.0 - uRain) * smoothstep(1.0, 0.8, r) * limb * min(sunE * sunFex, vec3(80.0)) * 0.025;
         col += uCello * calm * vec3(0.4, 0.7, 1.0) * exp(-abs(h) * 25.0) * 0.8;
 
         // clouds: marched through the slab, lit by the sun (the moon at
         // night) with a forward-scattering lobe for silver linings, a powder
         // term for dark, dense cores, the sky's own colour as ambient, the
         // lava from below with dread and the lightning from within
+        // how much of what lies beyond the clouds gets through
+        float clear = 1.0;
         if (h > 0.01) {
           float t0 = CLOUD_BASE / h;
           float t1 = min((CLOUD_BASE + CLOUD_DEPTH) / h, t0 + 120.0);
-          float stepLen = (t1 - t0) / 16.0;
-          float t = t0 + stepLen * hash(gl_FragCoord.xy);
+          // 24 steps, each started at a per-pixel offset to hide banding. The
+          // offset is interleaved gradient noise (Jimenez 2014), which spreads
+          // evenly between neighbours: white noise (a hash) left the cloud
+          // edges speckled at 16 steps
+          float stepLen = (t1 - t0) / 24.0;
+          float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          float t = t0 + stepLen * ign;
           bool bySun = uSun.y > -0.08;
           vec3 light = bySun ? uSun : moonW;
           vec3 lightCol = bySun ? sunE * sunFex * 0.0088 * SKY_GAIN : vec3(0.6, 0.7, 0.9) * moonLit * 0.04;
@@ -356,7 +363,7 @@ const sky = new THREE.Mesh(
           vec3 boltPos = boltDir * (CLOUD_BASE / 0.42 + 4.0);
           float T = 1.0;
           vec3 scat = vec3(0.0);
-          for (int i = 0; i < 16; i++) {
+          for (int i = 0; i < 24; i++) {
             vec3 p = d * t;
             float dens = cloudDensity(p);
             if (dens > 0.01) {
@@ -377,7 +384,13 @@ const sky = new THREE.Mesh(
           }
           // far clouds fade into the haze
           col = mix(col, col * T + scat, exp(-t0 * 0.004));
+          clear = mix(1.0, T, exp(-t0 * 0.004));
         }
+        // the disc only where the cloud in front is close to clear: drawn
+        // before the clouds it was bright enough to show as a sharp circle
+        // through all but the densest. Behind cloud, the cloud's own forward
+        // scattering is the glow
+        col += sunDisc * smoothstep(0.5, 0.95, clear);
 
         // meteors from dread 0.4, up to 12 by 1: slow burning streaks, each
         // falling 10-24 s. The head leaves a train that glows and fades over

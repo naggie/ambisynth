@@ -271,6 +271,16 @@ const sky = new THREE.Mesh(
         // third of the screen to white with the disc lost in it. Blue sky
         // (~0.1) is barely touched; the disc, added later, stands out
         col /= 1.0 + dot(col, vec3(0.2126, 0.7152, 0.0722)) * 0.5;
+        // sunset: an orange glow low in the sky, strongest towards the sun,
+        // swelling as the sun nears the horizon and gone by ~10 degrees
+        // above or below it. The scattering model alone reddened only the
+        // sun and a pale band, which the squeeze above dulled further
+        float sunset = exp(-pow((uSun.y - 0.02) / 0.1, 2.0)) * (1.0 - uRain);
+        float towards = max(dot(normalize(d.xz + vec2(1e-5)), normalize(uSun.xz)), 0.0);
+        // (tall: the calm view looks 32 degrees up, the horizon just out of
+        // shot, so a glow hugging it barely showed)
+        float low = exp(-max(h, 0.0) * 2.5);
+        col += sunset * low * (vec3(1.0, 0.38, 0.08) * pow(towards, 2.0) * 0.9 + vec3(0.7, 0.28, 0.1) * 0.07);
         // rain closes the sky over in flat grey, a few times the zenith's
         // brightness (cloud scatters more than clear blue sky),
         // hiding the glare around the sun
@@ -372,6 +382,8 @@ const sky = new THREE.Mesh(
               float hf = (p.y - CLOUD_BASE) / CLOUD_DEPTH;
               vec3 S = lightCol * lightT * phase * powder + ambient * (0.5 + 0.5 * hf);
               S += vec3(1.0, 0.15, 0.02) * (1.0 - hf) * uDread * 0.4;
+              // undersides catch the sunset glow
+              S += vec3(0.6, 0.22, 0.06) * (1.0 - hf) * sunset * calm * 0.3;
               S += vec3(0.8, 0.85, 1.0) * uBolt * 6.0 * exp(-length(p - boltPos) / 10.0);
               // rain clouds are darker
               S *= 1.0 - 0.7 * uRain;
@@ -731,7 +743,9 @@ const glitch = new ShaderPass({
       float tick = floor(uTime * 20.0);
       // the CRT is all dread: none of it when calm, full at 1. Tube curvature
       vec2 p = vUv * 2.0 - 1.0;
-      p *= 1.0 + dot(p, p) * 0.18 * uDread;
+      // scaled back so the corners land on the screen's: the picture bends
+      // but fills it, with no black tube edge
+      p *= (1.0 + dot(p, p) * 0.18 * uDread) / (1.0 + 0.36 * uDread);
       vec2 uv = p * 0.5 + 0.5;
       // heat haze: hot air over the lava shimmers what is seen through it,
       // around and below the horizon, rising
@@ -746,7 +760,7 @@ const glitch = new ShaderPass({
       float tear = uGlitch + 0.3 * uDread * step(0.95, rand(vec2(tick, 3.0)));
       uv.x += (r - 0.5) * 0.1 * tear * step(0.75, r);
       // colour fringes, wider towards the edges
-      float ca = (0.0075 * uDread + 0.012 * uGlitch + 0.003 * uBeat) * (1.0 + dot(p, p));
+      float ca = (0.0025 * uDread + 0.006 * uGlitch + 0.001 * uBeat) * (1.0 + dot(p, p));
       vec3 c = vec3(texture2D(tDiffuse, uv + vec2(ca, 0.0)).r,
                     texture2D(tDiffuse, uv).g,
                     texture2D(tDiffuse, uv - vec2(ca, 0.0)).b);
@@ -764,12 +778,9 @@ const glitch = new ShaderPass({
       c *= 1.0 + 0.18 * uDread * smoothstep(0.85, 1.0, sin((vUv.y - uTime * 0.12) * 6.2832));
       c *= 1.0 - 0.1 * uDread * rand(vec2(tick, 1.0));
       c = max(c + (rand(vUv + fract(uTime)) - 0.5) * 0.095 * uDread, 0.0);
-      // vignette, and black past the tube's edge
+      // vignette
       c *= 1.0 - dot(p, p) * 0.55 * uDread;
-      // (edge width 0 when calm, or the border pixels would darken)
-      float w = 0.008 * uDread + 1e-5;
-      vec2 edge = smoothstep(0.0, w, uv) * smoothstep(0.0, w, 1.0 - uv);
-      gl_FragColor = vec4(c * edge.x * edge.y, 1.0);
+      gl_FragColor = vec4(c, 1.0);
     }
   `,
 });

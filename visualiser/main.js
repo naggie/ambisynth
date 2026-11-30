@@ -1,9 +1,10 @@
 // ambisynth visualiser: the interactive drone's state as a scene. Calm is a
-// blue, white and black sky with sun, clouds and rain, night to day with
-// fullness, stars at night, and no land in view. Dread drains it to black
-// and red: the view tilts down to rock and lava, the sun goes, meteors fall
-// and the heartbeat pulses the glow. Events (Python logging levels, as in
-// ../ambient-drone-interactive.scd) flash and glitch.
+// physically lit sky (three's Sky.js model) with sun, moon, stars, moving 3D
+// clouds and rain, night to day with fullness, and no land in view. Dread
+// drains it to black and red: the view tilts down to rock and lava, the sun
+// goes, meteors fall and the heartbeat pulses the glow. Events (Python
+// logging levels, as in ../ambient-drone-interactive.scd) flash and glitch;
+// critical is lightning.
 //
 // The values come from a temporary control panel until the synth
 // streams its own (TODO). Rain is its own control, to follow the level of
@@ -61,13 +62,13 @@ const state = { ...target, activity: 0 };
 let eventRate = 0;
 
 const levels = {
-  critical: { colour: [1, 1, 1], flash: 1.2, glitch: 1 },
+  critical: { colour: [0.8, 0.85, 1], flash: 0.25, glitch: 1 },
   error: { colour: [1, 0.12, 0.03], flash: 0.6, glitch: 0.6 },
   warning: { colour: [1, 0.55, 0.1], flash: 0.3, glitch: 0.25 },
   info: { colour: [0.3, 0.7, 1], flash: 0.1, glitch: 0.05 },
   debug: { colour: [0.3, 0.7, 1], flash: 0.03, glitch: 0 },
 };
-const fx = { flash: 0, glitch: 0, lightning: false };
+const fx = { flash: 0, glitch: 0, bolt: 0, boltSeed: 0, boltX: 0 };
 const flashColour = new THREE.Color();
 
 function event(level) {
@@ -75,7 +76,11 @@ function event(level) {
   flashColour.setRGB(...l.colour);
   fx.flash = Math.max(fx.flash, l.flash);
   fx.glitch = Math.max(fx.glitch, l.glitch);
-  fx.lightning = level === "critical";
+  if (level === "critical") {
+    fx.bolt = 1;
+    fx.boltSeed = Math.random() * 100;
+    fx.boltX = THREE.MathUtils.randFloatSpread(1.2);
+  }
   eventRate += 1;
 }
 
@@ -122,18 +127,14 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 50
 const cameraBase = new THREE.Vector3(0, 1.4, 6);
 const lookAt = new THREE.Vector3(0, 0, -20);
 
-// sky and floor share the horizon colour so the land fades into it. Night to
-// day follows fullness, dread overrides both
+// the land fades into this; it is only seen with dread, so it need only
+// roughly match the sky's horizon (the sky's dread colour is the same)
 const horizon = new THREE.Color();
-const zenith = new THREE.Color();
 const nightHorizon = new THREE.Color(0.012, 0.02, 0.05);
-const nightZenith = new THREE.Color(0, 0, 0.006);
 const dayHorizon = new THREE.Color(0.12, 0.26, 0.5);
-const dayZenith = new THREE.Color(0.01, 0.05, 0.16);
 const dreadHorizon = new THREE.Color(0.3, 0.03, 0.01);
-const dreadZenith = new THREE.Color(0, 0, 0);
 
-// --- sky: gradient, sun, stars, cello's horizon band, clouds -----------------
+// --- sky: scattering, sun, moon, stars, clouds, meteors, lightning ----------
 
 const sky = new THREE.Mesh(
   new THREE.PlaneGeometry(2, 2),
@@ -141,25 +142,67 @@ const sky = new THREE.Mesh(
     uniforms: {
       uProjInv: { value: camera.projectionMatrixInverse },
       uCamWorld: { value: camera.matrixWorld },
-      uHorizon: { value: horizon },
-      uZenith: { value: zenith },
       uSun: { value: new THREE.Vector3() },
       uDay: { value: 0 },
       uTime: { value: 0 },
       uDread: { value: 0 },
       uCover: { value: 0 },
+      uRain: { value: 0 },
       uCello: { value: 0 },
-      uClouds: { value: new THREE.Vector2() },
+      uWind: { value: new THREE.Vector2() },
       uFlash: { value: 0 },
       uFlashColour: { value: flashColour },
+      uBolt: { value: 0 },
+      uBoltSeed: { value: 0 },
+      uBoltX: { value: 0 },
     },
     vertexShader: fullscreenVertex,
     fragmentShader: `
-      uniform vec3 uHorizon, uZenith, uSun, uFlashColour;
-      uniform float uDay, uTime, uDread, uCover, uCello, uFlash;
-      uniform vec2 uClouds;
+      uniform vec3 uSun, uFlashColour;
+      uniform float uDay, uTime, uDread, uCover, uRain, uCello, uFlash;
+      uniform float uBolt, uBoltSeed, uBoltX;
+      uniform vec2 uWind;
       varying vec3 vDir;
       ${noise}
+
+      const float PI = 3.141592653589793;
+      // Sky.js scales its output for exposure ~0.5; the renderer runs at 0.85 and
+      // the sun sits low in view, where the haze around it is brightest
+      const float SKY_GAIN = 0.3;
+      // cloud slab, in metres-ish above the camera
+      const float CLOUD_BASE = 25.0;
+      const float CLOUD_DEPTH = 20.0;
+
+      // --- scattering: three's examples/jsm/objects/Sky.js (Preetham et al.),
+      // its constants and formulas as they are there
+      const vec3 totalRayleigh = vec3(5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5);
+      const vec3 MieConst = vec3(1.8399918514433978E14, 2.7798023919660528E14, 4.0790479543861094E14);
+      float sunIntensity(float zenithCos) {
+        zenithCos = clamp(zenithCos, -1.0, 1.0);
+        return 1000.0 * max(0.0, 1.0 - exp(-((1.6110731556870734 - acos(zenithCos)) / 1.5)));
+      }
+      float rayleighPhase(float c) {
+        return 0.05968310365946075 * (1.0 + c * c);
+      }
+      float hgPhase(float c, float g) {
+        float g2 = g * g;
+        return 0.07957747154594767 * (1.0 - g2) / pow(1.0 - 2.0 * g * c + g2, 1.5);
+      }
+      // what survives the air along dir: blue lost first, so low sun is red
+      vec3 extinction(vec3 dir, vec3 betaR, vec3 betaM) {
+        float zenith = acos(max(0.0, dir.y));
+        float inv = 1.0 / (cos(zenith) + 0.15 * pow(93.885 - zenith * 180.0 / PI, -1.253));
+        return exp(-(betaR * 8.4e3 + betaM * 1.25e3) * inv);
+      }
+      vec3 skyColour(vec3 dir, vec3 sun, vec3 betaR, vec3 betaM, float sunE) {
+        vec3 fex = extinction(dir, betaR, betaM);
+        float c = dot(dir, sun);
+        vec3 ratio = (betaR * rayleighPhase(c * 0.5 + 0.5) + betaM * hgPhase(c, 0.8)) / (betaR + betaM);
+        vec3 lin = pow(sunE * ratio * (1.0 - fex), vec3(1.5));
+        lin *= mix(vec3(1.0), pow(sunE * ratio * fex, vec3(0.5)), clamp(pow(1.0 - sun.y, 5.0), 0.0, 1.0));
+        return ((lin + 0.1 * fex) * 0.04 + vec3(0.0, 0.0003, 0.00075)) * SKY_GAIN;
+      }
+
       // one star per cell of a latitude/longitude grid (cells kept square
       // towards the poles) in about chance of them; drawn ~1 px wide whatever
       // the zoom. Brightness is heavily skewed: few bright, most faint.
@@ -177,16 +220,57 @@ const sky = new THREE.Mesh(
         vec3 tint = temp < 0.2 ? vec3(0.7, 0.8, 1.0) : temp > 0.85 ? vec3(1.0, 0.78, 0.55) : vec3(1.0, 0.97, 0.92);
         return tint * step(hash(cell), chance) * mag * bright * exp(-dist * dist * 1.2);
       }
+
+      // clouds: a coverage map (big shapes, drifting on the wind) eroded by
+      // finer, slowly churning detail; the threshold rises with height in
+      // the slab, so bases are flat and tops round off
+      float fbm4(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * vnoise(p);
+          p = p * 2.03 + vec2(1.7, 9.2);
+          a *= 0.5;
+        }
+        return v;
+      }
+      float cloudDensity(vec3 p) {
+        float hf = (p.y - CLOUD_BASE) / CLOUD_DEPTH;
+        vec2 xz = p.xz * 0.035 + uWind;
+        float n = fbm4(xz) * 0.7 + fbm4(xz * 3.1 + uWind * 0.6 + uTime * 0.01) * 0.3;
+        float edge = mix(0.72, 0.3, uCover);
+        return smoothstep(edge, edge + 0.12, n - hf * hf * 0.2)
+          * smoothstep(0.0, 0.05, hf) * smoothstep(1.0, 0.85, hf);
+      }
+
+      float segDist(vec2 p, vec2 a, vec2 b) {
+        vec2 pa = p - a;
+        vec2 ba = b - a;
+        return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+      }
+
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.45));
         float calm = 1.0 - smoothstep(0.0, 0.6, uDread);
-        float s = max(dot(d, uSun), 0.0);
-        // twilight: strongest with the sun on the horizon, low in the sky
-        float twilight = exp(-uSun.y * uSun.y * 60.0);
-        vec3 dusk = vec3(0.9, 0.35, 0.08);
-        col += calm * twilight * dusk * (pow(s, 3.0) * 0.6 + 0.08) * exp(-max(h, 0.0) * 6.0);
+        float night = 1.0 - uDay;
+        vec2 q = vec2(atan(d.x, -d.z), h);
+
+        // rain thickens the air: hazier, and much dimmer under the cloud
+        float turbidity = 2.0 + 4.0 * uRain;
+        vec3 betaR = totalRayleigh * (1.0 + uRain);
+        vec3 betaM = 0.434 * (0.2 * turbidity * 10e-18) * MieConst * 0.003;
+        float sunE = sunIntensity(uSun.y);
+        vec3 sunFex = extinction(uSun, betaR, betaM);
+        vec3 col = skyColour(d, uSun, betaR, betaM, sunE) * (1.0 - 0.7 * uRain);
+        // rain closes the sky over in flat grey, a few times the zenith's
+        // brightness (cloud scatters more than clear blue sky),
+        // hiding the glare around the sun
+        vec3 zenithCol = skyColour(vec3(0.0, 1.0, 0.0), uSun, betaR, betaM, sunE);
+        col = mix(col, vec3(dot(zenithCol, vec3(0.3, 0.4, 0.3))) * vec3(2.7, 2.85, 3.0), uRain * 0.85);
+        // night: a deep blue floor and airglow, faint green low down
+        col += night * (vec3(0.0015, 0.003, 0.008) + vec3(0.004, 0.012, 0.005) * exp(-max(h, 0.0) * 10.0));
+        col = mix(col, mix(vec3(0.3, 0.03, 0.01), vec3(0.0), pow(clamp(h, 0.0, 1.0), 0.45)), uDread);
 
         // stars on a sphere that turns with the sun, about the same east-west
         // axis, so they rise and set with the day/night cycle. Two layers:
@@ -205,33 +289,85 @@ const sky = new THREE.Mesh(
         // fainter and redder low down, through more air
         float air = smoothstep(0.0, 0.35, h);
         sky *= mix(vec3(1.0, 0.6, 0.4), vec3(1.0), air) * air;
-        col += sky * (1.0 - uDay) * (1.0 - 0.7 * uDread);
+        col += sky * night * (1.0 - 0.7 * uDread) * (1.0 - uRain);
 
-        vec3 sunCol = mix(vec3(1.0, 0.5, 0.2), vec3(1.0, 0.95, 0.85), smoothstep(0.0, 0.2, uSun.y));
-        col += calm * (sunCol * smoothstep(0.9994, 0.9997, s) * 8.0
-          + mix(dusk, vec3(0.6, 0.8, 1.0), uDay) * pow(s, 64.0) * 0.8
-          + vec3(0.3, 0.5, 0.9) * pow(s, 6.0) * 0.25 * uDay);
+        // moon: fixed among the stars 44 degrees from the sun, so it rides
+        // with them and shows a crescent, lit on its sun side, the rest faint
+        // with earthshine. A sphere shaded by the real sun direction, so the
+        // phase follows from where it sits
+        vec3 moonS = normalize(vec3(0.35, 0.6, -0.72));
+        vec3 moon = vec3(moonS.x, moonS.y * cos(sunAngle) - moonS.z * sin(sunAngle),
+                         moonS.y * sin(sunAngle) + moonS.z * cos(sunAngle));
+        float moonLit = (1.0 - dot(moon, uSun)) * 0.5 * smoothstep(-0.05, 0.1, moon.y) * night;
+        vec3 mu = normalize(cross(moon, vec3(0.0, 1.0, 0.0)));
+        vec3 mv = cross(mu, moon);
+        vec2 mo = vec2(dot(d, mu), dot(d, mv)) / 0.01;
+        float mr = length(mo);
+        if (mr < 1.0 && dot(d, moon) > 0.0) {
+          vec3 n = mu * mo.x + mv * mo.y - moon * sqrt(1.0 - mr * mr);
+          float maria = 0.75 + 0.25 * smoothstep(0.3, 0.7, fbm(mo * 2.5 + 4.0));
+          vec3 surface = vec3(0.9, 0.88, 0.82) * maria * (max(dot(n, uSun), 0.0) * 1.5 + 0.02);
+          float a = smoothstep(1.0, 0.85, mr) * smoothstep(-0.02, 0.02, h) * (1.0 - uDread) * (1.0 - uRain);
+          // it hides the stars at night; by day it is lit sky on lit sky
+          col = col * (1.0 - a * night) + surface * a;
+        }
+
+        // sun: 0.53 degrees across, darker towards its rim, its colour what
+        // gets through the air, so red and dim at the horizon
+        float r = acos(clamp(dot(d, uSun), -1.0, 1.0)) / 0.00465;
+        float limb = 1.0 - 0.6 * (1.0 - sqrt(max(1.0 - r * r, 0.0)));
+        col += calm * (1.0 - uRain) * smoothstep(1.0, 0.8, r) * limb * min(sunE * sunFex, vec3(80.0)) * 0.08;
         col += uCello * calm * vec3(0.4, 0.7, 1.0) * exp(-abs(h) * 25.0) * 0.8;
 
-        if (h > 0.0) {
-          vec2 p = d.xz / (h + 0.08) * 0.6 + uClouds;
-          vec2 w = vec2(fbm(p * 0.7), fbm(p * 0.7 + 4.1));
-          float n = fbm(p + w * 0.8);
-          float edge = mix(0.75, 0.3, uCover);
-          float c = smoothstep(edge, edge + 0.2, n) * smoothstep(0.0, 0.2, h);
-          float shade = smoothstep(0.35, 0.75, fbm(p * 1.3 + vec2(0.4, 0.2)));
-          vec3 lit = mix(vec3(0.03, 0.04, 0.07), vec3(0.55, 0.65, 0.8), uDay)
-            + twilight * dusk * 0.5;
-          vec3 under = mix(vec3(0.01, 0.015, 0.03), vec3(0.05, 0.08, 0.15), uDay);
-          lit = mix(lit, vec3(0.04, 0.015, 0.015), uDread);
-          // underside lit by the lava with dread
-          under = mix(under, vec3(0.5, 0.08, 0.01), uDread);
-          col = mix(col, mix(under, lit, shade), c * 0.92);
+        // clouds: marched through the slab, lit by the sun (the moon at
+        // night) with a forward-scattering lobe for silver linings, a powder
+        // term for dark, dense cores, the sky's own colour as ambient, the
+        // lava from below with dread and the lightning from within
+        if (h > 0.01) {
+          float t0 = CLOUD_BASE / h;
+          float t1 = min((CLOUD_BASE + CLOUD_DEPTH) / h, t0 + 120.0);
+          float stepLen = (t1 - t0) / 16.0;
+          float t = t0 + stepLen * hash(gl_FragCoord.xy);
+          bool bySun = uSun.y > -0.08;
+          vec3 light = bySun ? uSun : moon;
+          vec3 lightCol = bySun ? sunE * sunFex * 0.0088 * SKY_GAIN : vec3(0.6, 0.7, 0.9) * moonLit * 0.04;
+          lightCol *= calm;
+          vec3 ambient = zenithCol + night * vec3(0.002, 0.004, 0.01);
+          ambient = mix(ambient, vec3(0.02, 0.004, 0.002), uDread);
+          // isotropic plus a forward lobe, capped so rims glow without blowing out
+          float phase = 0.5 + 0.5 * min(hgPhase(dot(d, light), 0.6) * 4.0 * PI, 2.5);
+          vec3 boltDir = normalize(vec3(sin(uBoltX) * 0.907, 0.42, -cos(uBoltX) * 0.907));
+          vec3 boltPos = boltDir * (CLOUD_BASE / 0.42 + 4.0);
+          float T = 1.0;
+          vec3 scat = vec3(0.0);
+          for (int i = 0; i < 16; i++) {
+            vec3 p = d * t;
+            float dens = cloudDensity(p);
+            if (dens > 0.01) {
+              float lightT = exp(-cloudDensity(p + light * 6.0) * 3.0 * (1.0 + uRain));
+              float powder = 1.0 - exp(-dens * 6.0);
+              float hf = (p.y - CLOUD_BASE) / CLOUD_DEPTH;
+              vec3 S = lightCol * lightT * phase * powder + ambient * (0.5 + 0.5 * hf);
+              S += vec3(1.0, 0.15, 0.02) * (1.0 - hf) * uDread * 0.4;
+              S += vec3(0.8, 0.85, 1.0) * uBolt * 6.0 * exp(-length(p - boltPos) / 10.0);
+              // rain clouds are darker
+              S *= 1.0 - 0.7 * uRain;
+              float a = exp(-dens * 0.22 * (1.0 + uRain) * stepLen);
+              scat += T * S * (1.0 - a);
+              T *= a;
+              if (T < 0.02) break;
+            }
+            t += stepLen;
+          }
+          // far clouds fade into the haze
+          col = mix(col, col * T + scat, exp(-t0 * 0.004));
         }
+
         // meteors from dread 0.4, up to 12 by 1: slow burning streaks, each
-        // falling to the horizon over 10-24 s, then a new one somewhere else
+        // falling 10-24 s. The head leaves a train that glows and fades over
+        // a couple of seconds; it burns out early with a flash, some breaking
+        // into fragments first; a new one starts somewhere else
         float meteors = smoothstep(0.4, 1.0, uDread);
-        vec2 q = vec2(atan(d.x, -d.z), h);
         for (int i = 0; i < 12; i++) {
           float fi = float(i);
           if (fi >= meteors * 12.0) break;
@@ -239,19 +375,57 @@ const sky = new THREE.Mesh(
           float phase = uTime / period + hash(vec2(fi, 2.0));
           float age = fract(phase);
           vec2 seed = vec2(fi, floor(phase));
+          float burn = 0.55 + 0.35 * hash(seed + 11.0);
           vec2 start = vec2((hash(seed) - 0.5) * 1.8, 0.6 + 0.2 * hash(seed + 3.0));
           vec2 fall = vec2((hash(seed + 5.0) - 0.5) * 0.5, -0.85);
-          vec2 head = start + fall * age;
-          vec2 tail = head - normalize(fall) * (0.1 + 0.12 * hash(seed + 7.0));
-          vec2 pa = q - tail;
-          vec2 ba = head - tail;
-          float k = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+          float reach = min(age, burn);
+          vec2 head = start + fall * reach;
+          vec2 pa = q - start;
+          vec2 ba = head - start;
+          float k = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
           float dist = length(pa - ba * k);
-          // fades in as it enters, and the last in line with it
-          float fade = smoothstep(0.0, 0.1, age) * clamp(meteors * 12.0 - fi, 0.0, 1.0);
-          vec3 trail = mix(vec3(0.6, 0.05, 0.0), vec3(1.6, 0.7, 0.2), k * k);
-          col += fade * (trail * k * (smoothstep(0.003, 0.0, dist) * 2.0 + exp(-dist * 250.0) * 0.4)
-            + vec3(2.0, 1.4, 0.8) * exp(-length(q - head) * 400.0) * 3.0);
+          // seconds since the head passed this point of the path
+          float since = (age - reach * k) * period;
+          float fade = smoothstep(0.0, 0.05, age) * clamp(meteors * 12.0 - fi, 0.0, 1.0);
+          vec3 trail = mix(vec3(0.5, 0.05, 0.0), vec3(1.6, 0.7, 0.2), exp(-since * 2.0));
+          vec3 m = trail * (smoothstep(0.0025, 0.0, dist) * 2.0 * exp(-since * 1.5)
+            + exp(-dist * 250.0) * 0.3 * exp(-since * 0.8)
+            + exp(-dist * 120.0) * 0.06 * exp(-since * 0.3));
+          float burning = step(age, burn);
+          m += vec3(2.0, 1.4, 0.8) * exp(-length(q - head) * 400.0) * 3.0 * burning;
+          // the flash as it burns out
+          m += vec3(2.0, 1.6, 1.0) * exp(-length(q - head) * 150.0) * 6.0 * (1.0 - burning) * exp(-(age - burn) * period * 3.0);
+          if (hash(seed + 13.0) > 0.5) {
+            float split = burn * 0.6;
+            vec2 side = normalize(vec2(-fall.y, fall.x)) * max(reach - split, 0.0) * 0.08;
+            float bits = burning * step(split, age);
+            m += vec3(1.8, 1.0, 0.5) * (exp(-length(q - head - side) * 600.0) + exp(-length(q - head + side * 0.7) * 600.0)) * 1.5 * bits;
+          }
+          col += fade * m;
+        }
+
+        // lightning on critical: a jagged bolt from the cloud base down past
+        // the horizon with one fork, the whole sky lit a little
+        if (uBolt > 0.001) {
+          float dm = 1.0;
+          vec2 a = vec2(uBoltX, 0.42);
+          vec2 fork = a;
+          for (int i = 0; i < 10; i++) {
+            vec2 b = vec2(a.x + (hash(vec2(uBoltSeed, float(i))) - 0.5) * 0.05, a.y - 0.045);
+            dm = min(dm, segDist(q, a, b));
+            if (i == 3) fork = b;
+            a = b;
+          }
+          float df = 1.0;
+          a = fork;
+          for (int i = 0; i < 5; i++) {
+            vec2 b = vec2(a.x + 0.012 + (hash(vec2(uBoltSeed + 7.0, float(i))) - 0.5) * 0.04, a.y - 0.035);
+            df = min(df, segDist(q, a, b));
+            a = b;
+          }
+          vec3 boltCol = vec3(0.85, 0.9, 1.0);
+          col += uBolt * boltCol * (smoothstep(0.0025, 0.0, dm) * 8.0 + exp(-dm * 60.0) * 0.5
+            + smoothstep(0.0018, 0.0, df) * 4.0 + exp(-df * 80.0) * 0.2 + 0.15);
         }
         col += uFlashColour * uFlash * smoothstep(-0.05, 0.3, h);
         gl_FragColor = vec4(col, 1.0);
@@ -322,6 +496,27 @@ const floor = new THREE.Mesh(
       varying vec3 vWorld;
       ${noise}
       ${terrain}
+      // distances to the nearest and second-nearest of jittered cell points:
+      // their difference is small along the cracks between plates
+      vec2 voronoi(vec2 p) {
+        vec2 n = floor(p);
+        vec2 f = fract(p);
+        float f1 = 8.0;
+        float f2 = 8.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            float dd = length(g + vec2(hash(n + g), hash(n + g + 19.7)) - f);
+            if (dd < f1) {
+              f2 = f1;
+              f1 = dd;
+            } else if (dd < f2) {
+              f2 = dd;
+            }
+          }
+        }
+        return vec2(f1, f2);
+      }
       void main() {
         vec2 xz = vWorld.xz;
         vec2 p = xz - vec2(0.0, uScroll);
@@ -339,12 +534,18 @@ const floor = new THREE.Mesh(
         rock += hot * exp(-vWorld.y * 4.0) * 0.35 * smoothstep(0.0, 0.1, uRise);
         vec3 col = rock;
 
-        // lava: hotter the deeper the valley, flowing, with drifting crust
+        // lava: hotter the deeper the valley, flowing. Where it cools it skins
+        // over in dark plates that drift with the flow, glowing through the
+        // cracks between them
         float h = ridges(xz);
         float depth = uLavaLine - h;
         float flow = fbm(p * 0.3 + uTime * vec2(0.05, 0.08));
-        vec3 lava = mix(vec3(0.7, 0.0, 0.0), hot, smoothstep(0.0, 0.1, depth) * smoothstep(0.25, 0.65, flow));
-        lava = mix(lava, vec3(0.05, 0.01, 0.0), smoothstep(0.55, 0.75, fbm(p * 0.8 - uTime * 0.03)) * 0.7);
+        vec3 open = mix(vec3(0.7, 0.0, 0.0), hot, smoothstep(0.0, 0.1, depth) * smoothstep(0.25, 0.65, flow));
+        vec2 v = voronoi(p * 0.6 + uTime * vec2(0.03, 0.06));
+        float seam = 1.0 - smoothstep(0.02, 0.1, v.y - v.x);
+        float crusted = smoothstep(0.4, 0.6, fbm(p * 0.25 - uTime * 0.02 + 7.0));
+        vec3 crust = vec3(0.035, 0.012, 0.006) + hot * 0.04 * (1.0 - v.x);
+        vec3 lava = mix(open, mix(crust, open * 1.3, seam), crusted);
         lava *= 1.0 + uBeat * 0.6;
         col = mix(col, lava, smoothstep(0.01, 0.0, -depth) * smoothstep(0.0, 0.05, uRise));
         col += uFlashColour * uFlash * 0.15;
@@ -390,6 +591,7 @@ const ember = new THREE.Points(
       attribute float aRank;
       uniform float uTime, uScroll, uLevel, uSize;
       varying float vAlpha;
+      varying vec3 vColour;
       void main() {
         float phase = position.z;
         float life = fract(uTime * (0.08 + 0.12 * fract(phase * 7.1)) + phase);
@@ -400,6 +602,10 @@ const ember = new THREE.Points(
         p.z += (cos(t * 2.3 + phase * 8.0) * 0.3 + sin(t * 5.1 + phase * 6.0) * 0.1) * life;
         vAlpha = smoothstep(0.0, 0.1, life) * smoothstep(1.0, 0.7, life)
           * clamp((uLevel - aRank) * 20.0, 0.0, 1.0);
+        // cooling as it rises: yellow, orange, dull red, then out; flickering
+        vColour = life < 0.25 ? mix(vec3(2.0, 1.4, 0.5), vec3(1.6, 0.45, 0.08), life / 0.25)
+          : mix(vec3(1.6, 0.45, 0.08), vec3(0.25, 0.02, 0.0), (life - 0.25) / 0.75);
+        vColour *= 0.75 + 0.25 * sin(uTime * (15.0 + 10.0 * phase) + phase * 40.0);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_PointSize = uSize / -mv.z;
         gl_Position = projectionMatrix * mv;
@@ -407,9 +613,10 @@ const ember = new THREE.Points(
     `,
     fragmentShader: `
       varying float vAlpha;
+      varying vec3 vColour;
       void main() {
         float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
-        gl_FragColor = vec4(vec3(1.6, 0.35, 0.07) * a * a * vAlpha, 1.0);
+        gl_FragColor = vec4(vColour * a * a * vAlpha, 1.0);
       }
     `,
     transparent: true,
@@ -446,22 +653,27 @@ const rain = new THREE.LineSegments(
       varying float vAlpha;
       void main() {
         float top = 12.0;
-        float y = top - mod(position.z * top + uTime * 16.0, top);
+        float fall = 16.0;
+        float y = top - mod(position.z * top + uTime * fall, top);
         // wind: a slowly swelling breeze plus gusts that sweep across the
         // field in waves, left to right and from the back; as slope, metres
         // sideways per metre fallen
         float gust = 0.5 + 0.5 * sin(uTime * 0.5 - position.x * 0.12 + position.y * 0.05);
         float slope = 0.1 + 0.08 * sin(uTime * 0.07) + 0.45 * gust * gust * gust;
-        float fallen = top - y - aEnd * 0.6;
-        vec3 p = vec3(position.x - 3.0 + slope * fallen, y + aEnd * 0.6, position.y);
-        vAlpha = (1.0 - aEnd * 0.9) * uRain;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        vec3 drop = vec3(position.x - 3.0 + slope * (top - y), y, position.y);
+        // the streak is how far the drop moves in 1/25 s (a camera's blur),
+        // so gusts lengthen and lean it
+        vec3 p = drop - vec3(slope * fall, -fall, 0.0) * 0.04 * aEnd;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        // farther drops fainter, as if thinner
+        vAlpha = (1.0 - aEnd * 0.9) * uRain * clamp(8.0 / -mv.z, 0.15, 1.0);
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
       varying float vAlpha;
       void main() {
-        gl_FragColor = vec4(vec3(0.6, 0.8, 1.0), vAlpha * 0.07);
+        gl_FragColor = vec4(vec3(0.6, 0.8, 1.0), vAlpha * 0.09);
       }
     `,
     transparent: true,
@@ -486,6 +698,9 @@ const glitch = new ShaderPass({
     uGlitch: { value: 0 },
     uDread: { value: 0 },
     uBeat: { value: 0 },
+    uRise: { value: 0 },
+    uHorizonY: { value: 0 },
+    uNight: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -496,10 +711,17 @@ const glitch = new ShaderPass({
   `,
   fragmentShader: `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uGlitch, uDread, uBeat;
+    uniform float uTime, uGlitch, uDread, uBeat, uRise, uHorizonY, uNight;
     varying vec2 vUv;
     float rand(vec2 p) {
       return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+    float vn(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(rand(i), rand(i + vec2(1.0, 0.0)), u.x),
+                 mix(rand(i + vec2(0.0, 1.0)), rand(i + vec2(1.0, 1.0)), u.x), u.y);
     }
     void main() {
       float tick = floor(uTime * 20.0);
@@ -507,6 +729,11 @@ const glitch = new ShaderPass({
       vec2 p = vUv * 2.0 - 1.0;
       p *= 1.0 + dot(p, p) * 0.18 * uDread;
       vec2 uv = p * 0.5 + 0.5;
+      // heat haze: hot air over the lava shimmers what is seen through it,
+      // around and below the horizon, rising
+      float haze = smoothstep(uHorizonY + 0.15, uHorizonY - 0.05, uv.y) * uRise;
+      vec2 hp = uv * vec2(20.0, 40.0) - vec2(0.0, uTime * 1.5);
+      uv += (vec2(vn(hp), vn(hp + 5.2)) - 0.5) * 0.006 * haze;
       // with dread rows wander: a slow wave plus per-line jitter
       uv.x += sin(uv.y * 40.0 + uTime * 3.0) * 0.002 * uDread
         + (rand(vec2(floor(uv.y * 300.0), floor(uTime * 30.0))) - 0.5) * 0.005 * uDread * uDread;
@@ -519,6 +746,10 @@ const glitch = new ShaderPass({
       vec3 c = vec3(texture2D(tDiffuse, uv + vec2(ca, 0.0)).r,
                     texture2D(tDiffuse, uv).g,
                     texture2D(tDiffuse, uv - vec2(ca, 0.0)).b);
+      // night vision: dim light loses its colour and shifts blue, as rods
+      // take over from cones (the Purkinje shift)
+      float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(c, vec3(lum) * vec3(0.6, 0.75, 1.0) * 1.2, uNight * 0.6 * (1.0 - smoothstep(0.0, 0.5, lum)));
       // muted when calm (80% saturation), oversaturated with dread (160%)
       c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.8 + 0.8 * uDread);
       c = max(c, 0.0);
@@ -564,7 +795,7 @@ function heartbeat(dt) {
 const timer = new THREE.Timer();
 timer.connect(document);
 let scroll = 0;
-const clouds = new THREE.Vector2();
+const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
 
 function frame(timestamp) {
   timer.update(timestamp);
@@ -579,18 +810,24 @@ function frame(timestamp) {
 
   fx.flash *= Math.exp(-dt * 4);
   fx.glitch *= Math.exp(-dt * 3);
-  // critical strobes like lightning while it fades
-  const flash = fx.lightning ? fx.flash * (Math.random() < 0.5 ? 1 : 0.15) : fx.flash;
+  fx.bolt *= Math.exp(-dt * 3);
+  const flash = fx.flash;
+  // a bolt flickers as it fades, as return strokes do
+  const bolt = fx.bolt * (Math.random() < 0.6 ? 1 : 0.1);
   const beat = heartbeat(dt);
 
   // fullness 0 puts the sun well below the horizon, 1 high in the view
   const elevation = THREE.MathUtils.lerp(-0.25, 0.42, state.fullness);
   const day = THREE.MathUtils.smoothstep(elevation, -0.12, 0.2);
   horizon.lerpColors(nightHorizon, dayHorizon, day).lerp(dreadHorizon, state.dread);
-  zenith.lerpColors(nightZenith, dayZenith, day).lerp(dreadZenith, state.dread);
   scroll += dt * (0.5 + 6 * state.engine);
-  clouds.x += dt * (0.01 + 0.04 * state.dread);
-  clouds.y -= dt * 0.006;
+  // the eye adapts: brighter exposure at night, back to normal by day or
+  // with dread
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(1.6, 0.85, day),
+    0.85,
+    state.dread,
+  );
 
   const shake = 0.012 * state.engine;
   camera.position.set(
@@ -605,17 +842,24 @@ function frame(timestamp) {
   );
   camera.lookAt(lookAt.setY(cameraBase.y + (cameraBase.z - lookAt.z) * Math.tan(pitch)));
   camera.updateMatrixWorld();
+  const horizonY = 0.5 - (0.5 * Math.tan(pitch)) / tanHalfFov;
 
   const s = sky.material.uniforms;
   s.uDread.value = state.dread;
   s.uSun.value.set(0, elevation, -1).normalize();
   s.uDay.value = day;
   s.uTime.value = t;
-  // cloud cover drifts on its own, over a few minutes
-  s.uCover.value = 0.45 + 0.2 * Math.sin(t / 90);
+  // cloud cover swells and thins over a few minutes, and rain brings more
+  s.uCover.value = Math.min(0.4 + 0.15 * Math.sin(t / 90) + 0.45 * state.rain, 1);
+  s.uRain.value = state.rain;
   s.uCello.value = state.cello;
-  s.uClouds.value.copy(clouds);
+  // the clouds drift on the wind, faster with dread
+  s.uWind.value.x += dt * (0.03 + 0.05 * state.dread);
+  s.uWind.value.y -= dt * 0.01;
   s.uFlash.value = flash;
+  s.uBolt.value = bolt;
+  s.uBoltSeed.value = fx.boltSeed;
+  s.uBoltX.value = fx.boltX;
 
   const f = floor.material.uniforms;
   f.uTime.value = t;
@@ -634,11 +878,14 @@ function frame(timestamp) {
   rain.material.uniforms.uRain.value = state.rain;
 
 
-  bloom.strength = 0.5 + beat * 0.9 + flash * 0.5;
+  bloom.strength = 0.5 + beat * 0.9 + flash * 0.5 + bolt * 0.5;
   glitch.uniforms.uTime.value = t;
   glitch.uniforms.uGlitch.value = fx.glitch + 0.1 * state.activity;
   glitch.uniforms.uDread.value = state.dread;
   glitch.uniforms.uBeat.value = beat;
+  glitch.uniforms.uRise.value = rise;
+  glitch.uniforms.uHorizonY.value = horizonY;
+  glitch.uniforms.uNight.value = (1 - day) * (1 - state.dread);
 
   composer.render(dt);
 

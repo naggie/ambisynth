@@ -19,6 +19,17 @@
         default = pkgs.callPackage ./ambisynth.nix { };
       });
 
+      # `nix develop` for the Makefile: the commands as built from this
+      # checkout (re-enter after editing to pick changes up) and make
+      devShells = forAll (pkgs: {
+        default = pkgs.mkShell {
+          packages = [
+            self.packages.${pkgs.stdenv.hostPlatform.system}.default
+            pkgs.gnumake
+          ];
+        };
+      });
+
       # the interactive drone as a user service, with its dread and journal
       # companions; builds against the importing host's nixpkgs
       nixosModules.default = ./service.nix;

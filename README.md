@@ -35,6 +35,14 @@ Players stop any other ambisynth player first, fade out on Ctrl+C and follow
 the default output device. Linux plays through PipeWire's JACK; macOS takes
 `sclang` from the official app bundle (`supercollider-app.nix`).
 
+## Rendering from the repo
+
+`nix develop` gives the commands, built from this checkout, and make; then
+`make` renders `renders/ambient-drone.opus`, its `.jsonl` state and the
+4K video `renders/ambient-drone.mkv`. `make audio` stops at the sound;
+`HOURS=0.1` sets the length (default 2). Re-enter `nix develop` after
+editing for the changes to take.
+
 ## NixOS module
 
 `nixosModules.default` (`service.nix`) adds user services, off by default:

@@ -1,0 +1,103 @@
+<!doctype html>
+<!-- ambisynth visualiser, see main.js -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ambisynth</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+      canvas {
+        display: block;
+      }
+      #controls {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        width: 260px;
+        font: 12px monospace;
+        color: #8cf;
+        background: rgb(0 8 20 / 0.75);
+        border: 1px solid #29f;
+        box-shadow: 0 0 12px rgb(32 144 255 / 0.4);
+        backdrop-filter: blur(4px);
+      }
+      #controls h1 {
+        margin: 0;
+        padding: 6px 10px;
+        font: inherit;
+        background: rgb(32 144 255 / 0.2);
+        cursor: move;
+        user-select: none;
+      }
+      #controls label,
+      #controls p {
+        display: grid;
+        grid-template-columns: 64px 1fr 32px;
+        align-items: center;
+        gap: 6px;
+        margin: 6px 10px;
+      }
+      #controls input {
+        accent-color: #4cf;
+        margin: 0;
+      }
+      #controls output {
+        text-align: right;
+      }
+      #controls .events {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 8px 10px 10px;
+      }
+      #controls button {
+        flex: 1;
+        font: inherit;
+        color: #8cf;
+        background: transparent;
+        border: 1px solid #29f;
+        padding: 3px 4px;
+        cursor: pointer;
+      }
+      #controls button:hover {
+        background: rgb(32 144 255 / 0.25);
+      }
+    </style>
+    <!-- three is vendored beside this page by ../ambisynth.nix -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./three/build/three.module.js",
+          "three/addons/": "./three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <!-- temporary: stands in for the synth's state, see main.js -->
+    <div id="controls">
+      <h1>ambisynth</h1>
+      <label>dread <input type="range" name="dread" min="0" max="1" step="0.01" /><output></output></label>
+      <label>fullness <input type="range" name="fullness" min="0" max="1" step="0.01" /><output></output></label>
+      <label>cello <input type="range" name="cello" min="0" max="1" step="0.01" /><output></output></label>
+      <label>engine <input type="range" name="engine" min="0" max="1" step="0.01" /><output></output></label>
+      <label>rain <input type="range" name="rain" min="0" max="1" step="0.01" /><output></output></label>
+      <p>activity <span></span><output id="activity"></output></p>
+      <div class="events">
+        <button>critical</button>
+        <button>error</button>
+        <button>warning</button>
+        <button>info</button>
+        <button>debug</button>
+      </div>
+    </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

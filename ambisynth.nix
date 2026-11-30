@@ -32,6 +32,9 @@
 #                                                   warning, info, debug
 #   ambisynth-drone-interactive play-sound          list the levels
 # ambisynth-thx plays thx.scd, a recreation of the THX Deep Note, once.
+# ambisynth-visualiser serves visualiser/ (three.js) on
+# http://localhost:57140/. For now a control panel drives it, not the
+# synth.
 # The interactive subcommands send OSC to the playing sclang on its own port,
 # 57130 (see the .scd), which only accepts messages from localhost.
 # On darwin sclang comes from the official app bundle (../supercollider-app.nix).
@@ -40,12 +43,15 @@
 {
   callPackage,
   coreutils,
+  fetchurl,
   ffmpeg-headless,
   lib,
   liblo,
   opus-tools,
   pipewire,
   procps,
+  python3,
+  runCommand,
   stdenvNoCC,
   supercollider,
   switchaudio-osx,
@@ -238,6 +244,28 @@ let
       play ${./thx.scd}
     '';
   };
+
+  # three.js vendored beside the page (see its import map): the visualiser
+  # fetches nothing from the network at runtime
+  three = fetchurl {
+    url = "https://registry.npmjs.org/three/-/three-0.187.0.tgz";
+    hash = "sha256-/1QIMt7Qz+kZdk0ko9iPPioF8jMD+HZCPk+JOEHpByg=";
+  };
+  visualiser = runCommand "ambisynth-visualiser-site" { } ''
+    mkdir -p $out/three
+    cp ${./visualiser}/* $out/
+    tar xzf ${three} -C $out/three --strip-components=1 package/build package/examples/jsm
+  '';
+
+  # ES modules do not load from file://, so the page needs a server
+  ambisynth-visualiser = writeShellApplication {
+    name = "ambisynth-visualiser";
+    runtimeInputs = [ python3 ];
+    text = ''
+      echo "ambisynth-visualiser: http://localhost:57140/"
+      exec python3 -m http.server --bind 127.0.0.1 --directory ${visualiser} 57140
+    '';
+  };
 in
 symlinkJoin {
   name = "ambisynth";
@@ -245,6 +273,7 @@ symlinkJoin {
     ambisynth-drone
     ambisynth-drone-interactive
     ambisynth-thx
+    ambisynth-visualiser
   ];
   meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;
 }

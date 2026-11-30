@@ -5,7 +5,9 @@ ambisynth pieces. Renders run on orcbrute, the most powerful machine.
 
 No earlier user needs exist to reuse. Related existing behaviour:
 `ambisynth-drone <file.opus>` already renders 2 h of audio offline
-(`ambisynth.nix`).
+(`ambisynth.nix`). Both pieces play one instrument, `dronelib.scd`:
+`ambient-drone.scd` as it is, `ambient-drone-interactive.scd` with live
+controls and events.
 
 1. N1: As an ambisynth listener, I want a picture of the interactive drone
    in a browser, coming up whenever the drone plays live, so that what I see

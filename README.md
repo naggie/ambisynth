@@ -43,6 +43,33 @@ the default output device. Linux plays through PipeWire's JACK; macOS takes
 `HOURS=0.1` sets the length (default 2). Re-enter `nix develop` after
 editing for the changes to take.
 
+## YouTube
+
+Title and description for uploading a 2 h render. Watch the render first:
+the night and the rain are random. A sample 2 h render had the sun down
+20% of the time (two night spells, 10 and 3 min) and audible rain 31%;
+drop those lines if a render has none.
+
+Title:
+
+    Ambient Drone for Deep Focus | 2 Hours, Soft Rain and Slow Drifting Clouds (4K)
+
+Description:
+
+    Two hours of slow, evolving ambient drone with soft rain and distant machinery, under a sky that drifts from day to night with the music. For deep work, studying, reading or falling asleep.
+
+    Nothing here loops: no two minutes are the same. Rain, a far-off fan and the hum of a dishwasher drift in and out beneath the drone, and now and then a quiet cello chord rises and falls away.
+
+    When the music thins out the sun sets and the stars come up; when it fills back in, the day returns. Clouds move on the wind, and the rain falls when you hear it.
+
+    If it helps you focus or sleep, a like or a subscribe helps more people find it.
+
+    #ambient #drone #focusmusic #sleepmusic #studymusic #rainsounds #generativemusic #4k
+
+Tags: ambient drone, ambient music, deep focus music, sleep music, study
+music, rain sounds, generative music, drone music, calm music, 4k ambient,
+relaxing sky, background music for work
+
 ## NixOS module
 
 `nixosModules.default` (`service.nix`) adds user services, off by default:

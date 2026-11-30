@@ -169,6 +169,8 @@ const sky = new THREE.Mesh(
       // Sky.js scales its output for exposure ~0.5; the renderer runs at 0.85 and
       // the sun sits low in view, where the haze around it is brightest
       const float SKY_GAIN = 0.3;
+      // the sun's path, 35 degrees right of the view's centre
+      const float SUN_YAW = 0.61;
       // cloud slab, in metres-ish above the camera
       const float CLOUD_BASE = 25.0;
       const float CLOUD_DEPTH = 20.0;
@@ -197,7 +199,7 @@ const sky = new THREE.Mesh(
       vec3 skyColour(vec3 dir, vec3 sun, vec3 betaR, vec3 betaM, float sunE) {
         vec3 fex = extinction(dir, betaR, betaM);
         float c = dot(dir, sun);
-        vec3 ratio = (betaR * rayleighPhase(c * 0.5 + 0.5) + betaM * hgPhase(c, 0.8)) / (betaR + betaM);
+        vec3 ratio = (betaR * rayleighPhase(c * 0.5 + 0.5) + betaM * hgPhase(c, 0.9)) / (betaR + betaM);
         vec3 lin = pow(sunE * ratio * (1.0 - fex), vec3(1.5));
         lin *= mix(vec3(1.0), pow(sunE * ratio * fex, vec3(0.5)), clamp(pow(1.0 - sun.y, 5.0), 0.0, 1.0));
         return ((lin + 0.1 * fex) * 0.04 + vec3(0.0, 0.0003, 0.00075)) * SKY_GAIN;
@@ -259,10 +261,16 @@ const sky = new THREE.Mesh(
         // rain thickens the air: hazier, and much dimmer under the cloud
         float turbidity = 2.0 + 4.0 * uRain;
         vec3 betaR = totalRayleigh * (1.0 + uRain);
-        vec3 betaM = 0.434 * (0.2 * turbidity * 10e-18) * MieConst * 0.003;
+        // (less haze than Sky.js's 0.005: its glare around the sun filled the view)
+        vec3 betaM = 0.434 * (0.2 * turbidity * 10e-18) * MieConst * 0.0012;
         float sunE = sunIntensity(uSun.y);
         vec3 sunFex = extinction(uSun, betaR, betaM);
         vec3 col = skyColour(d, uSun, betaR, betaM, sunE) * (1.0 - 0.7 * uRain);
+        // squeeze the sky's highlights: around a sun in view the model runs
+        // to several times the blue sky, and tone mapping alone clipped a
+        // third of the screen to white with the disc lost in it. Blue sky
+        // (~0.1) is barely touched; the disc, added later, stands out
+        col /= 1.0 + dot(col, vec3(0.2126, 0.7152, 0.0722)) * 1.5;
         // rain closes the sky over in flat grey, a few times the zenith's
         // brightness (cloud scatters more than clear blue sky),
         // hiding the glare around the sun
@@ -275,9 +283,15 @@ const sky = new THREE.Mesh(
         // stars on a sphere that turns with the sun, about the same east-west
         // axis, so they rise and set with the day/night cycle. Two layers:
         // sparse brighter stars and many faint ones, plus the Milky Way
-        float sunAngle = atan(uSun.y, -uSun.z);
-        vec3 ds = vec3(d.x, d.y * cos(sunAngle) + d.z * sin(sunAngle),
-                       -d.y * sin(sunAngle) + d.z * cos(sunAngle));
+        // The sun's path runs at azimuth SUN_YAW, off centre; dy is the view
+        // in a frame turned to face it, where the sun is at (0, y, -z)
+        float cy = cos(SUN_YAW);
+        float sy = sin(SUN_YAW);
+        vec3 dy = vec3(d.x * cy + d.z * sy, d.y, -d.x * sy + d.z * cy);
+        vec3 sunY = vec3(0.0, uSun.y, -sqrt(1.0 - uSun.y * uSun.y));
+        float sunAngle = asin(uSun.y);
+        vec3 ds = vec3(dy.x, dy.y * cos(sunAngle) + dy.z * sin(sunAngle),
+                       -dy.y * sin(sunAngle) + dy.z * cos(sunAngle));
         vec3 sky = stars(ds, 70.0, 0.08, 1.0) + stars(ds, 200.0, 0.06, 0.4);
         // Milky Way: a soft band across a tilted great circle, clumpy, with
         // dark dust lanes down it
@@ -295,18 +309,20 @@ const sky = new THREE.Mesh(
         // with them and shows a crescent, lit on its sun side, the rest faint
         // with earthshine. A sphere shaded by the real sun direction, so the
         // phase follows from where it sits
-        vec3 moonS = normalize(vec3(0.35, 0.6, -0.72));
+        vec3 moonS = normalize(vec3(-0.35, 0.6, -0.72));
         vec3 moon = vec3(moonS.x, moonS.y * cos(sunAngle) - moonS.z * sin(sunAngle),
                          moonS.y * sin(sunAngle) + moonS.z * cos(sunAngle));
-        float moonLit = (1.0 - dot(moon, uSun)) * 0.5 * smoothstep(-0.05, 0.1, moon.y) * night;
+        float moonLit = (1.0 - dot(moon, sunY)) * 0.5 * smoothstep(-0.05, 0.1, moon.y) * night;
+        // back to the world frame, for the clouds' moonlight
+        vec3 moonW = vec3(moon.x * cy - moon.z * sy, moon.y, moon.x * sy + moon.z * cy);
         vec3 mu = normalize(cross(moon, vec3(0.0, 1.0, 0.0)));
         vec3 mv = cross(mu, moon);
-        vec2 mo = vec2(dot(d, mu), dot(d, mv)) / 0.01;
+        vec2 mo = vec2(dot(dy, mu), dot(dy, mv)) / 0.01;
         float mr = length(mo);
-        if (mr < 1.0 && dot(d, moon) > 0.0) {
+        if (mr < 1.0 && dot(dy, moon) > 0.0) {
           vec3 n = mu * mo.x + mv * mo.y - moon * sqrt(1.0 - mr * mr);
           float maria = 0.75 + 0.25 * smoothstep(0.3, 0.7, fbm(mo * 2.5 + 4.0));
-          vec3 surface = vec3(0.9, 0.88, 0.82) * maria * (max(dot(n, uSun), 0.0) * 1.5 + 0.02);
+          vec3 surface = vec3(0.9, 0.88, 0.82) * maria * (max(dot(n, sunY), 0.0) * 1.5 + 0.02);
           float a = smoothstep(1.0, 0.85, mr) * smoothstep(-0.02, 0.02, h) * (1.0 - uDread) * (1.0 - uRain);
           // it hides the stars at night; by day it is lit sky on lit sky
           col = col * (1.0 - a * night) + surface * a;
@@ -316,7 +332,7 @@ const sky = new THREE.Mesh(
         // gets through the air, so red and dim at the horizon
         float r = acos(clamp(dot(d, uSun), -1.0, 1.0)) / 0.00465;
         float limb = 1.0 - 0.6 * (1.0 - sqrt(max(1.0 - r * r, 0.0)));
-        col += calm * (1.0 - uRain) * smoothstep(1.0, 0.8, r) * limb * min(sunE * sunFex, vec3(80.0)) * 0.08;
+        col += calm * (1.0 - uRain) * smoothstep(1.0, 0.8, r) * limb * min(sunE * sunFex, vec3(80.0)) * 0.025;
         col += uCello * calm * vec3(0.4, 0.7, 1.0) * exp(-abs(h) * 25.0) * 0.8;
 
         // clouds: marched through the slab, lit by the sun (the moon at
@@ -329,13 +345,13 @@ const sky = new THREE.Mesh(
           float stepLen = (t1 - t0) / 16.0;
           float t = t0 + stepLen * hash(gl_FragCoord.xy);
           bool bySun = uSun.y > -0.08;
-          vec3 light = bySun ? uSun : moon;
+          vec3 light = bySun ? uSun : moonW;
           vec3 lightCol = bySun ? sunE * sunFex * 0.0088 * SKY_GAIN : vec3(0.6, 0.7, 0.9) * moonLit * 0.04;
           lightCol *= calm;
           vec3 ambient = zenithCol + night * vec3(0.002, 0.004, 0.01);
           ambient = mix(ambient, vec3(0.02, 0.004, 0.002), uDread);
           // isotropic plus a forward lobe, capped so rims glow without blowing out
-          float phase = 0.5 + 0.5 * min(hgPhase(dot(d, light), 0.6) * 4.0 * PI, 2.5);
+          float phase = 0.5 + 0.5 * min(hgPhase(dot(d, light), 0.6) * 4.0 * PI, 1.8);
           vec3 boltDir = normalize(vec3(sin(uBoltX) * 0.907, 0.42, -cos(uBoltX) * 0.907));
           vec3 boltPos = boltDir * (CLOUD_BASE / 0.42 + 4.0);
           float T = 1.0;
@@ -821,7 +837,8 @@ function frame(timestamp) {
 
   const s = sky.material.uniforms;
   s.uDread.value = state.dread;
-  s.uSun.value.set(0, elevation, -1).normalize();
+  // azimuth matches SUN_YAW in the sky shader
+  s.uSun.value.set(Math.sin(0.61), elevation, -Math.cos(0.61)).normalize();
   s.uDay.value = day;
   s.uTime.value = t;
   // cloud cover swells and thins over a few minutes, and rain brings more

@@ -795,7 +795,32 @@ const glitch = new ShaderPass({
   `,
 });
 composer.addPass(glitch);
-composer.addPass(new OutputPass());
+// dither the 8-bit output: undithered, the dark sky gradients banded, and
+// 8-bit AV1 (then YouTube's re-encode) widened the bands. Triangular noise
+// of +-2 LSB, new every frame and the same in each channel so it lands in
+// luma, is strong enough that the encoders keep some of it as grain
+const output = new OutputPass();
+output.uniforms.uTime = { value: 0 };
+output.material.fragmentShader = output.material.fragmentShader
+  .replace(
+    "void main() {",
+    `uniform float uTime;
+    // Dave Hoskins' hash12: sin hashes break down at 4K pixel coordinates
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    void main() {`,
+  )
+  .replace(
+    /}\s*$/,
+    `vec2 seed = gl_FragCoord.xy + fract(uTime * 7.123) * vec2(4099.0, 2053.0);
+    float n = hash12(seed) + hash12(seed + 1987.0) - 1.0;
+    gl_FragColor.rgb += n * 2.0 / 255.0;
+  }`,
+  );
+composer.addPass(output);
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
@@ -915,6 +940,7 @@ function draw(t, dt) {
 
   bloom.strength = 0.5 + beat * 0.9 + flash * 0.5 + bolt * 0.5;
   glitch.uniforms.uTime.value = t;
+  output.uniforms.uTime.value = t;
   glitch.uniforms.uGlitch.value = fx.glitch + 0.1 * state.activity;
   glitch.uniforms.uDread.value = state.dread;
   glitch.uniforms.uBeat.value = beat;

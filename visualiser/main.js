@@ -924,6 +924,12 @@ function draw(t, dt) {
 //   1.2 s to POST and 0.8 s over a WebSocket, and the page grew to 13 GB
 // WebCodecs' software AV1 managed ~33 fps on a test pattern, with only the
 // encoded bytes (well under 1 MB a frame) leaving the page
+// TODO HDR: once WebCodecs encodes 10-bit AV1 (Chromium 158 rejects
+// av01.0.12M.10 and av01.0.13M.10) and the canvas keeps a float drawing
+// buffer (drawingBufferStorage(RGBA16F) silently gave RGBA8), skip
+// OutputPass's SDR tone mapping, output PQ (BT.2100) from a float buffer,
+// encode 10-bit, and in render-video.py tag the stream while muxing, no
+// re-encode: -bsf:v av1_metadata=color_primaries=9:transfer_characteristics=16:matrix_coefficients=9
 if (new URLSearchParams(location.search).has("render")) {
   panel.hidden = true;
   let encoder;

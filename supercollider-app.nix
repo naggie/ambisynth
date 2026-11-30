@@ -1,6 +1,6 @@
 # The official SuperCollider macOS app bundle. nixpkgs' supercollider is
 # linux-only (meta.platforms, stable and unstable), so the darwin builds of
-# the ambisynth commands (ambisynth/) take sclang from here.
+# the ambisynth commands (ambisynth.nix) take sclang from here.
 {
   _7zz,
   fetchurl,

@@ -31,7 +31,8 @@ in
     # user units are installed for every user; only naggie's runs
     unitConfig.ConditionUser = "naggie";
     serviceConfig = {
-      # wireplumber running is not a sink existing (see startup-jingle.nix):
+      # wireplumber running is not a sink existing (see dotfiles'
+      # lib/startup-jingle.nix):
       # wpctl exits non-zero until there is a default sink
       ExecStartPre = pkgs.writeShellScript "wait-for-sink" ''
         until ${pkgs.wireplumber}/bin/wpctl inspect @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; do

@@ -37,7 +37,7 @@
 # synth.
 # The interactive subcommands send OSC to the playing sclang on its own port,
 # 57130 (see the .scd), which only accepts messages from localhost.
-# On darwin sclang comes from the official app bundle (../supercollider-app.nix).
+# On darwin sclang comes from the official app bundle (supercollider-app.nix).
 # Playing stops any other ambisynth player first (they share scsynth's port),
 # fades out on Ctrl+C, and follows the default output device.
 {
@@ -61,7 +61,7 @@
 }:
 
 let
-  supercolliderApp = callPackage ../supercollider-app.nix { };
+  supercolliderApp = callPackage ./supercollider-app.nix { };
   # on linux sclang boots scsynth from PATH ("exec: scsynth: not found"
   # without it); the darwin bundle finds its own
   playInputs = [

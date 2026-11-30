@@ -1,0 +1,47 @@
+# ambisynth
+
+Generative ambient drone in SuperCollider, played live or rendered, with
+short industrial sound events for log messages and a three.js visualiser.
+
+Moved out of naggie's dotfiles (`lib/ambisynth/`), history included. Dotfiles
+consumes it as a flake input.
+
+## Commands
+
+`nix run` or install `packages.<system>.default` for:
+
+- `ambisynth-drone` plays `ambient-drone.scd` until Ctrl+C;
+  `ambisynth-drone <file.opus>` renders 2 h to that file
+- `ambisynth-drone-interactive` plays `ambient-drone-interactive.scd`, the
+  live, controllable copy. While it plays:
+  - `ambisynth-drone-interactive set-dread|set-fullness|set-cello|set-engine <0-1>`
+    holds a control for a minute after the last set, then hands it back to
+    the piece
+  - `ambisynth-drone-interactive play-sound <level>` plays an event for a
+    Python logging level (`critical`, `error`, `warning`, `info`, `debug`);
+    no level lists them
+- `ambisynth-thx` plays `thx.scd`, a recreation of the THX Deep Note, once
+- `ambisynth-visualiser` serves `visualiser/` on `http://localhost:57140/`.
+  For now a control panel on the page drives it, not the synth
+
+Players stop any other ambisynth player first, fade out on Ctrl+C and follow
+the default output device. Linux plays through PipeWire's JACK; macOS takes
+`sclang` from the official app bundle (`supercollider-app.nix`).
+
+## NixOS module
+
+`nixosModules.default` (`service.nix`) adds user services, off by default:
+
+- `ambisynth-drone` runs the interactive drone
+- `ambisynth-dread` holds it at full dread while running
+- `ambisynth-journal` plays an event for each journal entry at warning or
+  worse
+
+## Files
+
+- `ambisynth.nix` builds the commands; its header documents them in full
+- `ambient-drone.scd`, `ambient-drone-interactive.scd`, `thx.scd` are the
+  pieces, each documented at the top
+- `visualiser/` is the page, `main.js` documents the scene
+- `docs/ambisynth-visualiser/` holds the staged design docs for wiring the
+  visualiser to the synth and rendering video

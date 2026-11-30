@@ -496,27 +496,6 @@ const floor = new THREE.Mesh(
       varying vec3 vWorld;
       ${noise}
       ${terrain}
-      // distances to the nearest and second-nearest of jittered cell points:
-      // their difference is small along the cracks between plates
-      vec2 voronoi(vec2 p) {
-        vec2 n = floor(p);
-        vec2 f = fract(p);
-        float f1 = 8.0;
-        float f2 = 8.0;
-        for (int j = -1; j <= 1; j++) {
-          for (int i = -1; i <= 1; i++) {
-            vec2 g = vec2(float(i), float(j));
-            float dd = length(g + vec2(hash(n + g), hash(n + g + 19.7)) - f);
-            if (dd < f1) {
-              f2 = f1;
-              f1 = dd;
-            } else if (dd < f2) {
-              f2 = dd;
-            }
-          }
-        }
-        return vec2(f1, f2);
-      }
       void main() {
         vec2 xz = vWorld.xz;
         vec2 p = xz - vec2(0.0, uScroll);
@@ -534,18 +513,14 @@ const floor = new THREE.Mesh(
         rock += hot * exp(-vWorld.y * 4.0) * 0.35 * smoothstep(0.0, 0.1, uRise);
         vec3 col = rock;
 
-        // lava: hotter the deeper the valley, flowing. Where it cools it skins
-        // over in dark plates that drift with the flow, glowing through the
-        // cracks between them
+        // lava: hotter the deeper the valley, flowing, with drifting crust.
+        // (Voronoi plates with glowing cracks were tried: they read as a hex
+        // grid)
         float h = ridges(xz);
         float depth = uLavaLine - h;
         float flow = fbm(p * 0.3 + uTime * vec2(0.05, 0.08));
-        vec3 open = mix(vec3(0.7, 0.0, 0.0), hot, smoothstep(0.0, 0.1, depth) * smoothstep(0.25, 0.65, flow));
-        vec2 v = voronoi(p * 0.6 + uTime * vec2(0.03, 0.06));
-        float seam = 1.0 - smoothstep(0.02, 0.1, v.y - v.x);
-        float crusted = smoothstep(0.4, 0.6, fbm(p * 0.25 - uTime * 0.02 + 7.0));
-        vec3 crust = vec3(0.035, 0.012, 0.006) + hot * 0.04 * (1.0 - v.x);
-        vec3 lava = mix(open, mix(crust, open * 1.3, seam), crusted);
+        vec3 lava = mix(vec3(0.7, 0.0, 0.0), hot, smoothstep(0.0, 0.1, depth) * smoothstep(0.25, 0.65, flow));
+        lava = mix(lava, vec3(0.05, 0.01, 0.0), smoothstep(0.55, 0.75, fbm(p * 0.8 - uTime * 0.03)) * 0.7);
         lava *= 1.0 + uBeat * 0.6;
         col = mix(col, lava, smoothstep(0.01, 0.0, -depth) * smoothstep(0.0, 0.05, uRise));
         col += uFlashColour * uFlash * 0.15;

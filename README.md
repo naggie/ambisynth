@@ -16,9 +16,11 @@ consumes it as a flake input.
   instrument's state (dread, fullness, cello, engine, activity, rain), one
   line per video frame at 30 fps
 - `ambisynth-render-video <render.opus> [out.mkv]` (Linux) makes a 4K
-  30 fps AV1 video from a render's `.opus` and `.jsonl`: the visualiser is
-  stepped frame by frame from the state, so no frame is dropped. On
-  orcbrute it runs at 35-55 fps, so 2 h of video takes about 1.5 h
+  30 fps HDR video (10-bit VP9, PQ, BT.2020) from a render's `.opus` and
+  `.jsonl`: the visualiser is stepped frame by frame from the state, so no
+  frame is dropped. On orcbrute it runs at ~37 fps when calm and ~15 fps
+  with dread. HDR because YouTube keeps 10 bits only for HDR uploads; its
+  8-bit encode blocked up in the dark sky
 - `ambisynth-drone-interactive` plays `ambient-drone-interactive.scd`, the
   live, controllable copy. While it plays:
   - `ambisynth-drone-interactive set-dread|set-fullness|set-cello|set-engine <0-1>`

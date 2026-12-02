@@ -19,7 +19,7 @@
 # hours is given, and writes <out>.jsonl beside it: the instrument's state,
 # one line per video frame at 30 fps.
 # ambisynth-render-video <render.opus> [out.mkv] (Linux) makes a 4K 30 fps
-# AV1 video of a render from its .opus and .jsonl: the visualiser stepped
+# HDR VP9 video of a render from its .opus and .jsonl: the visualiser stepped
 # frame by frame from the state, so no frame is dropped however slow. Runs
 # for hours (rendering, not playing).
 # ambisynth-drone-interactive plays ambient-drone-interactive.scd, a live,

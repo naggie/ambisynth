@@ -29,6 +29,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -795,7 +796,7 @@ const glitch = new ShaderPass({
   `,
 });
 composer.addPass(glitch);
-// dither the 8-bit output: undithered, the dark sky gradients banded, and
+// dither the 8-bit screen output (?render skips this pass): undithered, the dark sky gradients banded, and
 // 8-bit AV1 (then YouTube's re-encode) widened the bands. Triangular noise
 // of +-2 LSB, new every frame and the same in each channel so it lands in
 // luma, is strong enough that the encoders keep some of it as grain
@@ -963,60 +964,189 @@ function draw(t, dt) {
 
 // ?render: for ambisynth-render-video. No panel and no clock: the driver
 // hands over the synth's recorded state a batch of frames at a time, each
-// frame is drawn at a fixed step and encoded here to AV1, and the encoded
-// chunks go back to the driver, which muxes them with the audio. Nothing is
-// timed by the wall clock, so a slow frame is late, never dropped.
+// frame is drawn at a fixed step and encoded here to 10-bit HDR VP9, and the
+// encoded chunks go back to the driver, which muxes them with the audio and
+// tags them PQ/BT.2020. Nothing is timed by the wall clock, so a slow frame
+// is late, never dropped.
+// HDR because YouTube cuts an SDR upload to 8 bits and only an HDR one keeps
+// 10 (at a higher bitrate); its 8-bit encode blocked up in the dark sky.
 // Tried and dropped, at 4K on orcbrute (RX 9060 XT, 32 cores):
 // - WebCodecs' hardware H.264 (VA-API): a bare "Encoding error", and its
 //   flush hung, even for plain frames
 // - raw pixels out to ffmpeg: readPixels 53 ms, but 33 MB a frame took
 //   1.2 s to POST and 0.8 s over a WebSocket, and the page grew to 13 GB
-// WebCodecs' software AV1 managed ~33 fps on a test pattern, with only the
-// encoded bytes (well under 1 MB a frame) leaving the page
-// TODO HDR: once WebCodecs encodes 10-bit AV1 (Chromium 158 rejects
-// av01.0.12M.10 and av01.0.13M.10) and the canvas keeps a float drawing
-// buffer (drawingBufferStorage(RGBA16F) silently gave RGBA8), skip
-// OutputPass's SDR tone mapping, output PQ (BT.2100) from a float buffer,
-// encode 10-bit, and in render-video.py tag the stream while muxing, no
-// re-encode: -bsf:v av1_metadata=color_primaries=9:transfer_characteristics=16:matrix_coefficients=9
+// - 10-bit AV1: Chromium 158 rejects av01.0.12M.10 and av01.0.13M.10, so
+//   VP9 profile 2. Its 8-bit AV1 managed ~33 fps on a test pattern
+// - a float canvas for the HDR output: drawingBufferStorage(RGBA16F)
+//   silently gave RGBA8. The composer's own targets are half float, so the
+//   last pass is read from there and packed below instead
+// Only the encoded bytes (well under 1 MB a frame) leave the page.
 if (new URLSearchParams(location.search).has("render")) {
   panel.hidden = true;
+  // the SDR OutputPass is for the screen; here the composer's last pass
+  // stays in its half-float target, linear, for the HDR pack below
+  composer.removePass(output);
+  composer.renderToScreen = false;
+  const width = renderer.domElement.width;
+  const height = renderer.domElement.height;
+  // the frame as I420P10, the encoder's input: Y, then U, then V, 16 bits a
+  // sample, little-endian. Each RGBA8 texel holds two samples, so the bytes
+  // read back are the frame as is: width / 2 texels a row, the Y plane in
+  // the first height rows and U and V in the next height / 2. readPixels
+  // starts at the bottom row, so gl_FragCoord.y is the row in the buffer
+  const packed = new THREE.WebGLRenderTarget(width / 2, (height * 3) / 2, {
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    depthBuffer: false,
+  });
+  const pack = new FullScreenQuad(
+    new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null },
+        uExposure: { value: 1 },
+        uSize: { value: new THREE.Vector2(width, height) },
+      },
+      vertexShader: `
+        void main() {
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float uExposure;
+        uniform vec2 uSize;
+
+        // three's ACESFilmicToneMapping (tonemapping_pars_fragment), so
+        // everything up to SDR white grades as on screen
+        vec3 aces(vec3 c) {
+          const mat3 inM = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383),
+                                vec3(0.04823, 0.01566, 0.83777));
+          const mat3 outM = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276),
+                                 vec3(-0.07367, -0.00605, 1.07602));
+          vec3 v = inM * (c / 0.6);
+          v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+          return clamp(outM * v, 0.0, 1.0);
+        }
+
+        // ACES clips by ~3 (scene, after exposure). Above 1.5 (ACES at
+        // ~0.85) the brightest channel's excess adds up to 3.93x SDR white
+        // on top, in the pixel's own hue: SDR white sits at 203 nits
+        // (BT.2408), so lightning, the sun and the brightest cloud tops
+        // reach toward 1000 nits and the rest grades as in SDR
+        vec3 hdr(vec3 c) {
+          float m = max(max(c.r, c.g), c.b);
+          vec3 extra = m > 1.5 ? c / m * 3.93 * (1.0 - exp(-(m - 1.5) / 4.0)) : vec3(0.0);
+          return aces(c) + extra;
+        }
+
+        // BT.709 linear in units of SDR white -> BT.2020, then PQ (ST 2084)
+        vec3 pqAt(ivec2 p) {
+          // the frame's row 0 is the top, the texture's the bottom
+          vec3 c = max(texelFetch(tDiffuse, ivec2(p.x, int(uSize.y) - 1 - p.y), 0).rgb, 0.0) * uExposure;
+          const mat3 toBT2020 = mat3(vec3(0.6274, 0.0691, 0.0164), vec3(0.3293, 0.9195, 0.0880),
+                                     vec3(0.0433, 0.0113, 0.8956));
+          vec3 l = pow(max(toBT2020 * hdr(c), 0.0) * (203.0 / 10000.0), vec3(0.1593017578125));
+          return pow((0.8359375 + 18.8515625 * l) / (1.0 + 18.6875 * l), vec3(78.84375));
+        }
+
+        float luma(vec3 e) {
+          return dot(e, vec3(0.2627, 0.6780, 0.0593));
+        }
+
+        // sample s of the I420P10 frame, 10-bit limited range (BT.2020 NCL)
+        int sampleAt(int s) {
+          int w = int(uSize.x);
+          int n = w * int(uSize.y);
+          if (s < n) return int(round(64.0 + 876.0 * luma(pqAt(ivec2(s % w, s / w)))));
+          s -= n;
+          bool v = s >= n / 4;
+          if (v) s -= n / 4;
+          // chroma from the mean of its 2x2 block, in PQ
+          ivec2 p = ivec2(s % (w / 2), s / (w / 2)) * 2;
+          vec3 e = (pqAt(p) + pqAt(p + ivec2(1, 0)) + pqAt(p + ivec2(0, 1)) + pqAt(p + ivec2(1, 1))) * 0.25;
+          float c = v ? (e.r - luma(e)) / 1.4746 : (e.b - luma(e)) / 1.8814;
+          return int(round(512.0 + 896.0 * c));
+        }
+
+        void main() {
+          ivec2 f = ivec2(gl_FragCoord.xy);
+          int s = (f.y * int(uSize.x) / 2 + f.x) * 2;
+          int a = sampleAt(s);
+          int b = sampleAt(s + 1);
+          gl_FragColor = vec4(float(a & 255), float(a >> 8), float(b & 255), float(b >> 8)) / 255.0;
+        }
+      `,
+    }),
+  );
+  // two, so one frame's bytes come back while the next is drawn
+  const frameBytes = [new Uint8Array(width * height * 3), new Uint8Array(width * height * 3)];
   let encoder;
   let failed;
   let fps;
   let index = 0;
+  let written = 0;
   let pending = [];
-  // encoded chunks since the last call, each as [key, base64 of its bytes]
-  const take = () => {
-    const out = pending.map(([key, b]) => {
-      let s = "";
-      // in slices: one apply with a megabyte of arguments overflows the stack
-      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-      return [key, btoa(s)];
+  // the frame read back but not yet encoded: its readback runs while the
+  // next frame is drawn. Waiting on each readback cost ~40 ms a frame
+  let inFlight = null;
+  const encodeInFlight = async () => {
+    const { read, bytes, i } = inFlight;
+    inFlight = null;
+    await read;
+    const frame = new VideoFrame(bytes, {
+      format: "I420P10",
+      codedWidth: width,
+      codedHeight: height,
+      timestamp: Math.round((i * 1e6) / fps),
+      duration: Math.round(1e6 / fps),
+      colorSpace: { primaries: "bt2020", transfer: "pq", matrix: "bt2020-ncl", fullRange: false },
     });
+    // a keyframe every 5 s
+    encoder.encode(frame, { keyFrame: i % (fps * 5) === 0 });
+    frame.close();
+    while (encoder.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 1));
+  };
+  // the encoded chunks since the last call go to the driver as IVF frames
+  // (size, timestamp, bytes), POSTed raw: returned from page.evaluate as
+  // base64 they crawled through Playwright at ~5 MB/s, ~45 ms a frame at
+  // 45 Mbps
+  const send = async () => {
+    const size = pending.reduce((n, b) => n + 12 + b.length, 0);
+    const out = new Uint8Array(size);
+    const view = new DataView(out.buffer);
+    let at = 0;
+    for (const b of pending) {
+      view.setUint32(at, b.length, true);
+      view.setBigUint64(at + 4, BigInt(written), true);
+      out.set(b, at + 12);
+      at += 12 + b.length;
+      written += 1;
+    }
     pending = [];
-    return out;
+    const res = await fetch("/ivf", { method: "POST", body: out });
+    if (!res.ok) throw new Error(`driver took no frames: ${res.status}`);
   };
   window.renderInit = async (config) => {
     fps = config.fps;
     const settings = {
-      codec: "av01.0.12M.08", // main profile, level 5.0 (4K30), 8 bit
-      width: renderer.domElement.width,
-      height: renderer.domElement.height,
+      codec: "vp09.02.50.10", // profile 2, level 5 (4K30), 10 bit
+      width,
+      height,
       framerate: fps,
       bitrate: config.bitrate,
       bitrateMode: "variable",
+      // "realtime" was no faster (20.2 fps against 19.5 on a 10 s test)
       latencyMode: "quality",
       hardwareAcceleration: "prefer-software",
     };
     if (!(await VideoEncoder.isConfigSupported(settings)).supported) {
-      throw new Error(`no AV1 encoder for ${settings.width}x${settings.height}`);
+      throw new Error(`no 10-bit VP9 encoder for ${width}x${height}`);
     }
     encoder = new VideoEncoder({
       output: (chunk) => {
         const b = new Uint8Array(chunk.byteLength);
         chunk.copyTo(b);
-        pending.push([chunk.type === "key", b]);
+        pending.push(b);
       },
       // thrown here it is lost and the codec just closes; renderBatch
       // reports it instead
@@ -1033,22 +1163,24 @@ if (new URLSearchParams(location.search).has("render")) {
       if (failed) throw new Error(`encoder: ${failed.message}`);
       Object.assign(state, row);
       draw(index / fps, 1 / fps);
-      const frame = new VideoFrame(renderer.domElement, {
-        timestamp: Math.round((index * 1e6) / fps),
-        duration: Math.round(1e6 / fps),
-      });
-      // a keyframe every 5 s
-      encoder.encode(frame, { keyFrame: index % (fps * 5) === 0 });
-      frame.close();
+      pack.material.uniforms.tDiffuse.value = composer.readBuffer.texture;
+      pack.material.uniforms.uExposure.value = renderer.toneMappingExposure;
+      renderer.setRenderTarget(packed);
+      pack.render(renderer);
+      renderer.setRenderTarget(null);
+      const bytes = frameBytes[index % 2];
+      const read = renderer.readRenderTargetPixelsAsync(packed, 0, 0, width / 2, (height * 3) / 2, bytes);
+      if (inFlight) await encodeInFlight();
+      inFlight = { read, bytes, i: index };
       index += 1;
-      while (encoder.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 1));
     }
-    return take();
+    await send();
   };
   window.renderEnd = async () => {
+    if (inFlight) await encodeInFlight();
     await encoder.flush();
     if (failed) throw new Error(`encoder: ${failed.message}`);
-    return take();
+    await send();
   };
 } else {
   requestAnimationFrame(frame);

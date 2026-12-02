@@ -17,11 +17,14 @@
 # The video half of ambisynth-render-video (see ambisynth.nix), which runs
 # this inside a headless weston so Chromium gets the GPU: serves the
 # visualiser, steps it through the state ambisynth-render-audio recorded
-# (one JSON line per frame), and pipes the AV1 the page encodes, as IVF, into
-# ffmpeg, which muxes in the audio without re-encoding either.
+# (one JSON line per frame), and has the page POST the 10-bit HDR VP9 it
+# encodes, as IVF frames, to pipe into ffmpeg, which muxes in the audio and
+# tags the video PQ/BT.2020 without re-encoding either. The VP9 bitstream has
+# no field for the transfer function, so the tags go in the container, which
+# YouTube reads. No ST 2086 mastering metadata or MaxCLL: without them
+# YouTube assumes a 1000 nit BT.2020 display (Sony BVM-X300), the peak the
+# page grades to.
 # Usage: render-video.py <site dir> <state.jsonl> <audio.opus> <out.mkv> <chromium>
-import base64
-import functools
 import http.server
 import json
 import subprocess
@@ -34,8 +37,8 @@ from playwright.sync_api import sync_playwright
 FPS = 30
 WIDTH = 3840
 HEIGHT = 2160
-# YouTube's guide for 4K30 uploads is 35-45 Mbps (H.264); AV1 needs less
-BITRATE = 30_000_000
+# YouTube's guide for 4K30 HDR uploads is 44-56 Mbps
+BITRATE = 45_000_000
 BATCH = FPS * 2
 
 site, state_path, audio, out, chromium = sys.argv[1:]
@@ -64,6 +67,14 @@ ffmpeg = subprocess.Popen(
         "1:a",
         "-c",
         "copy",
+        "-color_primaries",
+        "bt2020",
+        "-color_trc",
+        "smpte2084",
+        "-colorspace",
+        "bt2020nc",
+        "-color_range",
+        "tv",
         "-shortest",
         out,
     ],
@@ -77,7 +88,7 @@ def ivf_header(frames):
         b"DKIF"
         + (0).to_bytes(2, "little")
         + (32).to_bytes(2, "little")
-        + b"AV01"
+        + b"VP90"
         + WIDTH.to_bytes(2, "little")
         + HEIGHT.to_bytes(2, "little")
         + FPS.to_bytes(4, "little")
@@ -87,20 +98,24 @@ def ivf_header(frames):
     )
 
 
-written = 0
+class Handler(http.server.SimpleHTTPRequestHandler):
+    # a socket read that stalls fails the request, and so the batch
+    timeout = 60
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=site, **kwargs)
+
+    def log_message(self, *args):
+        pass
+
+    # the page POSTs each batch's encoded frames here, already IVF frames
+    def do_POST(self):
+        ffmpeg.stdin.write(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(204)
+        self.end_headers()
 
 
-def write(chunks):
-    global written
-    for _key, data in chunks:
-        b = base64.b64decode(data)
-        ffmpeg.stdin.write(len(b).to_bytes(4, "little") + written.to_bytes(8, "little") + b)
-        written += 1
-
-
-handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=site)
-handler.log_message = lambda *args: None
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 
 with sync_playwright() as p:
@@ -127,12 +142,10 @@ with sync_playwright() as p:
     started = time.monotonic()
     for first in range(0, len(rows), BATCH):
         batch = rows[first : first + BATCH]
-        write(
-            page.evaluate(
-                "r => Promise.race([renderBatch(r), new Promise((_, no) =>"
-                " setTimeout(() => no(new Error('batch of frames took over 10 min')), 600000))])",
-                batch,
-            )
+        page.evaluate(
+            "r => Promise.race([renderBatch(r), new Promise((_, no) =>"
+            " setTimeout(() => no(new Error('batch of frames took over 10 min')), 600000))])",
+            batch,
         )
         done = first + len(batch)
         rate = done / (time.monotonic() - started)
@@ -142,7 +155,7 @@ with sync_playwright() as p:
             end="",
             file=sys.stderr,
         )
-    write(page.evaluate("renderEnd()"))
+    page.evaluate("renderEnd()")
     print(file=sys.stderr)
     browser.close()
 

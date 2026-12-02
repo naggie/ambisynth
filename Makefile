@@ -18,6 +18,9 @@
 #   make video    renders/ambient-drone.mkv, 4K AV1 (Linux), from those
 #   make          both
 #   make dread    renders/ambient-drone-dread.mkv, dread wandering on its own
+#   make install  copies the renders to the NAS: audio to the music library,
+#                 videos beside the YouTube ambient archive. Copies what is
+#                 there, renders nothing; unchanged files are skipped
 #   make clean    removes renders/
 # HOURS sets the length (default 2), e.g. `make video HOURS=0.1`
 HOURS ?= 2
@@ -40,10 +43,14 @@ $(OUT)/%.ogg $(OUT)/%.jsonl &: %.scd dronelib.scd
 $(OUT)/%.mkv: $(OUT)/%.ogg $(OUT)/%.jsonl $(wildcard visualiser/*)
 	ambisynth-render-video $< $@
 
+install:
+	cp -pv --update $(wildcard $(OUT)/*.ogg) /data/shared/music/ambient/
+	cp -pv --update $(wildcard $(OUT)/*.mkv) /data/shared/youtube/music/ambient/
+
 clean:
 	rm -rf $(OUT)
 
 # keep the audio: make would delete it as an intermediate of the .mkv
 .PRECIOUS: $(OUT)/%.ogg $(OUT)/%.jsonl
 
-.PHONY: all audio video dread clean
+.PHONY: all audio video dread install clean

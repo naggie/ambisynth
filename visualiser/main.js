@@ -16,8 +16,9 @@
 // ambisynth visualiser: the interactive drone's state as a scene. Calm is a
 // physically lit sky (three's Sky.js model) with sun, moon, stars, moving 3D
 // clouds and rain, night to day with fullness, and no land in view. Dread
-// drains it to black and red: the view tilts down to rock and lava, the sun
-// goes, meteors fall, the heartbeat pulses the glow and the screen quakes.
+// drains it to black and red: the view tilts down to rock and a cold lava
+// field that melts (dread 0.4 to 0.7), the sun goes, meteors fall, the
+// heartbeat pulses the glow and the screen quakes.
 // Events (Python logging levels, as in ../ambient-drone-interactive.scd)
 // flash and glitch; critical is lightning.
 //
@@ -500,6 +501,12 @@ scene.add(sky);
 
 // --- land: scrolling plain, rising into rock and lava with dread -------------
 
+// Cold lava comes first: from dread 0.3 the plain is mostly a dark field of
+// set basalt (the line starts high, 0.6, so only the ridge tops show). From
+// dread 0.4 its cracks glow, and by 0.7 (uMolten) it has melted, as the
+// ridges rise and the line falls to 0.43. A sea mirroring the sky was tried
+// first: it read as calm, not dread
+
 // After the darksky.io lava-error page: rotated fbm ridges, lit per pixel,
 // with lava filling the valleys. Here the ridges displace a mesh (that page
 // raymarches the full screen) and the lava is a flat sea at the plain's level.
@@ -534,6 +541,7 @@ const floor = new THREE.Mesh(
       uScroll: { value: 0 },
       uRise: { value: 0 },
       uLavaLine: { value: 0 },
+      uMolten: { value: 0 },
       uBeat: { value: 0 },
       uFlash: { value: 0 },
       uFlashColour: { value: flashColour },
@@ -551,7 +559,7 @@ const floor = new THREE.Mesh(
     `,
     fragmentShader: `
       uniform vec3 uHorizon, uFlashColour;
-      uniform float uTime, uBeat, uFlash;
+      uniform float uTime, uBeat, uFlash, uMolten;
       varying vec3 vWorld;
       ${noise}
       ${terrain}
@@ -569,7 +577,7 @@ const floor = new THREE.Mesh(
         vec3 rock = vec3(0.09, 0.065, 0.06) * max(dot(n, l), 0.0)
           + vec3(0.06, 0.05, 0.06) * pow(max(dot(reflect(-l, n), -rd), 0.0), 8.0);
         vec3 hot = vec3(1.0, 0.078, 0.008) * 1.7;
-        rock += hot * exp(-vWorld.y * 4.0) * 0.35 * smoothstep(0.0, 0.1, uRise);
+        rock += hot * exp(-vWorld.y * 4.0) * 0.35 * smoothstep(0.0, 0.1, uRise) * uMolten;
         vec3 col = rock;
 
         // lava: hotter the deeper the valley, flowing, with drifting crust.
@@ -581,7 +589,14 @@ const floor = new THREE.Mesh(
         vec3 lava = mix(vec3(0.7, 0.0, 0.0), hot, smoothstep(0.0, 0.1, depth) * smoothstep(0.25, 0.65, flow));
         lava = mix(lava, vec3(0.05, 0.01, 0.0), smoothstep(0.55, 0.75, fbm(p * 0.8 - uTime * 0.03)) * 0.7);
         lava *= 1.0 + uBeat * 0.6;
-        col = mix(col, lava, smoothstep(0.01, 0.0, -depth) * smoothstep(0.0, 0.05, uRise));
+        // cold lava: black basalt, rough crust, a faint glassy sheen at
+        // grazing angles. Its cracks (an fbm contour, not Voronoi, which read
+        // as a hex grid) glow as it heats, then it melts into the lava
+        vec3 basalt = vec3(0.035, 0.03, 0.03) * (0.4 + 1.2 * fbm(p * 1.5))
+          + uHorizon * 0.08 * pow(1.0 - abs(rd.y), 4.0);
+        float crack = smoothstep(0.025, 0.0, abs(fbm(p * 0.7) - 0.5));
+        basalt += hot * crack * smoothstep(0.0, 0.4, uMolten) * (1.0 + uBeat * 0.6);
+        col = mix(col, mix(basalt, lava, smoothstep(0.3, 1.0, uMolten)), smoothstep(0.01, 0.0, -depth) * smoothstep(0.0, 0.05, uRise));
         col += uFlashColour * uFlash * 0.15;
 
         float dist = length(xz - cameraPosition.xz);
@@ -940,13 +955,16 @@ function draw(t, dt) {
   const f = floor.material.uniforms;
   f.uTime.value = t;
   f.uScroll.value = scroll;
-  // the ground rises into rock and the lava fills in from dread 0.3
+  // the ground rises into rock out of a cold lava field from dread 0.3, and
+  // the field melts from 0.4 to 0.7
   const rise = THREE.MathUtils.smoothstep(state.dread, 0.3, 1);
+  const molten = THREE.MathUtils.smoothstep(state.dread, 0.4, 0.7);
   f.uRise.value = rise;
-  f.uLavaLine.value = 0.43 * rise;
+  f.uLavaLine.value = THREE.MathUtils.lerp(0.6, 0.43, rise);
+  f.uMolten.value = molten;
   ember.material.uniforms.uTime.value = t;
   ember.material.uniforms.uScroll.value = scroll;
-  ember.material.uniforms.uLevel.value = rise;
+  ember.material.uniforms.uLevel.value = rise * molten;
   f.uBeat.value = beat;
   f.uFlash.value = flash;
 
@@ -960,7 +978,8 @@ function draw(t, dt) {
   glitch.uniforms.uGlitch.value = fx.glitch + 0.1 * state.activity;
   glitch.uniforms.uDread.value = state.dread;
   glitch.uniforms.uBeat.value = beat;
-  glitch.uniforms.uRise.value = rise;
+  // heat haze only over molten lava
+  glitch.uniforms.uRise.value = rise * molten;
   glitch.uniforms.uHorizonY.value = horizonY;
   glitch.uniforms.uNight.value = (1 - day) * (1 - state.dread);
   // earthquake from dread 0.3, with the rumble: the picture trembles at a

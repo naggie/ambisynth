@@ -17,6 +17,7 @@
 #   make audio    renders/ambient-drone.ogg and its .jsonl state
 #   make video    renders/ambient-drone.mkv, 4K AV1 (Linux), from those
 #   make          both
+#   make dread    renders/ambient-drone-dread.mkv, dread wandering on its own
 #   make clean    removes renders/
 # HOURS sets the length (default 2), e.g. `make video HOURS=0.1`
 HOURS ?= 2
@@ -28,14 +29,20 @@ audio: $(OUT)/ambient-drone.ogg
 
 video: $(OUT)/ambient-drone.mkv
 
-$(OUT)/ambient-drone.ogg $(OUT)/ambient-drone.jsonl &:
-	mkdir -p $(OUT)
-	ambisynth-render-audio $(OUT)/ambient-drone.ogg $(HOURS)
+dread: $(OUT)/ambient-drone-dread.mkv
 
-$(OUT)/ambient-drone.mkv: $(OUT)/ambient-drone.ogg $(OUT)/ambient-drone.jsonl
+# the piece is the .scd of the same name
+$(OUT)/%.ogg $(OUT)/%.jsonl &:
+	mkdir -p $(OUT)
+	ambisynth-render-audio $(OUT)/$*.ogg $(HOURS) $*
+
+$(OUT)/%.mkv: $(OUT)/%.ogg $(OUT)/%.jsonl
 	ambisynth-render-video $< $@
 
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all audio video clean
+# keep the audio: make would delete it as an intermediate of the .mkv
+.PRECIOUS: $(OUT)/%.ogg $(OUT)/%.jsonl
+
+.PHONY: all audio video dread clean

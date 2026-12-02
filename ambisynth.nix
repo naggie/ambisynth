@@ -15,9 +15,10 @@
 #
 # ambisynth: generative ambient drone and its visualiser.
 # ambisynth-drone plays ambient-drone.scd until Ctrl+C.
-# ambisynth-render-audio <out.ogg> [hours] renders it offline, 2 h unless
-# hours is given, and writes <out>.jsonl beside it: the instrument's state,
-# one line per video frame at 30 fps.
+# ambisynth-render-audio <out.ogg> [hours] [piece] renders it offline, 2 h
+# unless hours is given, and writes <out>.jsonl beside it: the instrument's
+# state, one line per video frame at 30 fps. piece picks another .scd, e.g.
+# ambient-drone-dread (dread wandering on its own).
 # ambisynth-render-video <render.ogg> [out.mkv] (Linux) makes a 4K 30 fps
 # HDR VP9 video of a render from its .ogg and .jsonl: the visualiser stepped
 # frame by frame from the state, so no frame is dropped however slow. Runs
@@ -75,6 +76,7 @@ let
   scd = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
+      ./ambient-drone-dread.scd
       ./ambient-drone-interactive.scd
       ./ambient-drone.scd
       ./dronelib.scd
@@ -203,7 +205,7 @@ let
     ]
     ++ playInputs;
     text = setup + ''
-      out=''${1:?usage: ambisynth-render-audio <out.ogg> [hours, default 2]}
+      out=''${1:?usage: ambisynth-render-audio <out.ogg> [hours, default 2] [piece, default ambient-drone]}
       seconds=$(awk -v h="''${2:-2}" 'BEGIN { printf "%d", h * 3600 }')
       # NRT renders FLAC with the instrument's state on six more channels,
       # then opusenc converts the stereo and the state becomes <out>.jsonl
@@ -213,7 +215,7 @@ let
       flac=$(mktemp --suffix=.flac -p "$(dirname "$out")")
       cover=$(mktemp --suffix=.jpg -p "$(dirname "$out")")
       trap 'rm -f "$all" "$flac" "$cover"' EXIT
-      "$sclang" ${scd}/ambient-drone.scd "$all" "$seconds" state
+      "$sclang" "${scd}/''${3:-ambient-drone}.scd" "$all" "$seconds" state
       ffmpeg -v error -y -i "$all" -af "pan=stereo|c0=c0|c1=c1" -c:a flac "$flac"
       ffmpeg -v error -i "$all" -af "pan=6c|c0=c2|c1=c3|c2=c4|c3=c5|c4=c6|c5=c7,aresample=30" -f f32le - |
           python3 ${./state-jsonl.py} >"''${out%.*}.jsonl"

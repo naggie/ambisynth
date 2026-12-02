@@ -17,9 +17,9 @@
 // physically lit sky (three's Sky.js model) with sun, moon, stars, moving 3D
 // clouds and rain, night to day with fullness, and no land in view. Dread
 // drains it to black and red: the view tilts down to rock and lava, the sun
-// goes, meteors fall and the heartbeat pulses the glow. Events (Python
-// logging levels, as in ../ambient-drone-interactive.scd) flash and glitch;
-// critical is lightning.
+// goes, meteors fall, the heartbeat pulses the glow and the screen quakes.
+// Events (Python logging levels, as in ../ambient-drone-interactive.scd)
+// flash and glitch; critical is lightning.
 //
 // The values come from a temporary control panel until the synth
 // streams its own (TODO). Rain is its own control, to follow the level of
@@ -728,6 +728,7 @@ const glitch = new ShaderPass({
     uRise: { value: 0 },
     uHorizonY: { value: 0 },
     uNight: { value: 0 },
+    uShake: { value: new THREE.Vector2() },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -739,6 +740,7 @@ const glitch = new ShaderPass({
   fragmentShader: `
     uniform sampler2D tDiffuse;
     uniform float uTime, uGlitch, uDread, uBeat, uRise, uHorizonY, uNight;
+    uniform vec2 uShake;
     varying vec2 vUv;
     float rand(vec2 p) {
       return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -757,7 +759,9 @@ const glitch = new ShaderPass({
       // scaled back so the corners land on the screen's: the picture bends
       // but fills it, with no black tube edge
       p *= (1.0 + dot(p, p) * 0.18 * uDread) / (1.0 + 0.36 * uDread);
-      vec2 uv = p * 0.5 + 0.5;
+      // the quake moves the whole picture, zoomed in by its reach so no
+      // edge is dragged in
+      vec2 uv = p * 0.5 * (1.0 - 0.012 * uDread) + 0.5 + uShake;
       // heat haze: hot air over the lava shimmers what is seen through it,
       // around and below the horizon, rising
       float haze = smoothstep(uHorizonY + 0.15, uHorizonY - 0.05, uv.y) * uRise;
@@ -956,6 +960,16 @@ function draw(t, dt) {
   glitch.uniforms.uRise.value = rise;
   glitch.uniforms.uHorizonY.value = horizonY;
   glitch.uniforms.uNight.value = (1 - day) * (1 - state.dread);
+  // earthquake from dread 0.3, with the rumble: the picture trembles at a
+  // few Hz, in tremors that swell and ease over ~10 s, up to 0.5% of the
+  // screen. On the screen, not the camera, so the scene moves on its own
+  // under it. Sines of t, not Math.random, so it is smooth
+  const tremor = Math.max(Math.sin(t * 0.61) * Math.sin(t * 0.23 + 1), 0) ** 2;
+  const quake = 0.005 * rise * (0.3 + 0.7 * tremor);
+  glitch.uniforms.uShake.value.set(
+    quake * (0.6 * Math.sin(t * 23.1) + 0.4 * Math.sin(t * 37.7 + 2)),
+    quake * (0.6 * Math.sin(t * 19.3 + 1) + 0.4 * Math.sin(t * 41.9)),
+  );
 
   composer.render(dt);
 }

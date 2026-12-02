@@ -31,12 +31,13 @@ video: $(OUT)/ambient-drone.mkv
 
 dread: $(OUT)/ambient-drone-dread.mkv
 
-# the piece is the .scd of the same name
-$(OUT)/%.ogg $(OUT)/%.jsonl &:
+# the piece is the .scd of the same name. Each render depends on its
+# sources, else an edit leaves "Nothing to be done" while the render is stale
+$(OUT)/%.ogg $(OUT)/%.jsonl &: %.scd dronelib.scd
 	mkdir -p $(OUT)
 	ambisynth-render-audio $(OUT)/$*.ogg $(HOURS) $*
 
-$(OUT)/%.mkv: $(OUT)/%.ogg $(OUT)/%.jsonl
+$(OUT)/%.mkv: $(OUT)/%.ogg $(OUT)/%.jsonl $(wildcard visualiser/*)
 	ambisynth-render-video $< $@
 
 clean:

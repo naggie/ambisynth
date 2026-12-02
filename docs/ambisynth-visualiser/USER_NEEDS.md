@@ -4,7 +4,7 @@ Users: naggie, listening to ambisynth while working, and publishing long
 ambisynth pieces. Renders run on orcbrute, the most powerful machine.
 
 No earlier user needs exist to reuse. Related existing behaviour:
-`ambisynth-drone <file.opus>` already renders 2 h of audio offline
+`ambisynth-drone <file.ogg>` already renders 2 h of audio offline
 (`ambisynth.nix`). Both pieces play one instrument, `dronelib.scd`:
 `ambient-drone.scd` as it is, `ambient-drone-interactive.scd` with live
 controls and events.

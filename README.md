@@ -11,12 +11,12 @@ consumes it as a flake input.
 `nix run` or install `packages.<system>.default` for:
 
 - `ambisynth-drone` plays `ambient-drone.scd` until Ctrl+C
-- `ambisynth-render-audio <out.opus> [hours]` renders it offline, 2 h
+- `ambisynth-render-audio <out.ogg> [hours]` renders it offline, 2 h
   unless hours is given, and writes `<out>.jsonl` beside it: the
   instrument's state (dread, fullness, cello, engine, activity, rain), one
   line per video frame at 30 fps
-- `ambisynth-render-video <render.opus> [out.mkv]` (Linux) makes a 4K
-  30 fps HDR video (10-bit VP9, PQ, BT.2020) from a render's `.opus` and
+- `ambisynth-render-video <render.ogg> [out.mkv]` (Linux) makes a 4K
+  30 fps HDR video (10-bit VP9, PQ, BT.2020) from a render's `.ogg` and
   `.jsonl`: the visualiser is stepped frame by frame from the state, so no
   frame is dropped. On orcbrute it runs at ~37 fps when calm and ~15 fps
   with dread. HDR because YouTube keeps 10 bits only for HDR uploads; its
@@ -40,7 +40,7 @@ the default output device. Linux plays through PipeWire's JACK; macOS takes
 ## Rendering from the repo
 
 `nix develop` gives the commands, built from this checkout, and make; then
-`make` renders `renders/ambient-drone.opus`, its `.jsonl` state and the
+`make` renders `renders/ambient-drone.ogg`, its `.jsonl` state and the
 4K video `renders/ambient-drone.mkv`. `make audio` stops at the sound;
 `HOURS=0.1` sets the length (default 2). Re-enter `nix develop` after
 editing for the changes to take.

@@ -14,7 +14,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 # Renders into renders/, using the commands from `nix develop`:
-#   make audio    renders/ambient-drone.opus and its .jsonl state
+#   make audio    renders/ambient-drone.ogg and its .jsonl state
 #   make video    renders/ambient-drone.mkv, 4K AV1 (Linux), from those
 #   make          both
 #   make clean    removes renders/
@@ -24,15 +24,15 @@ OUT := renders
 
 all: video
 
-audio: $(OUT)/ambient-drone.opus
+audio: $(OUT)/ambient-drone.ogg
 
 video: $(OUT)/ambient-drone.mkv
 
-$(OUT)/ambient-drone.opus $(OUT)/ambient-drone.jsonl &:
+$(OUT)/ambient-drone.ogg $(OUT)/ambient-drone.jsonl &:
 	mkdir -p $(OUT)
-	ambisynth-render-audio $(OUT)/ambient-drone.opus $(HOURS)
+	ambisynth-render-audio $(OUT)/ambient-drone.ogg $(HOURS)
 
-$(OUT)/ambient-drone.mkv: $(OUT)/ambient-drone.opus $(OUT)/ambient-drone.jsonl
+$(OUT)/ambient-drone.mkv: $(OUT)/ambient-drone.ogg $(OUT)/ambient-drone.jsonl
 	ambisynth-render-video $< $@
 
 clean:

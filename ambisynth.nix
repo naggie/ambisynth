@@ -15,11 +15,11 @@
 #
 # ambisynth: generative ambient drone and its visualiser.
 # ambisynth-drone plays ambient-drone.scd until Ctrl+C.
-# ambisynth-render-audio <out.opus> [hours] renders it offline, 2 h unless
+# ambisynth-render-audio <out.ogg> [hours] renders it offline, 2 h unless
 # hours is given, and writes <out>.jsonl beside it: the instrument's state,
 # one line per video frame at 30 fps.
-# ambisynth-render-video <render.opus> [out.mkv] (Linux) makes a 4K 30 fps
-# HDR VP9 video of a render from its .opus and .jsonl: the visualiser stepped
+# ambisynth-render-video <render.ogg> [out.mkv] (Linux) makes a 4K 30 fps
+# HDR VP9 video of a render from its .ogg and .jsonl: the visualiser stepped
 # frame by frame from the state, so no frame is dropped however slow. Runs
 # for hours (rendering, not playing).
 # ambisynth-drone-interactive plays ambient-drone-interactive.scd, a live,
@@ -203,7 +203,7 @@ let
     ]
     ++ playInputs;
     text = setup + ''
-      out=''${1:?usage: ambisynth-render-audio <out.opus> [hours, default 2]}
+      out=''${1:?usage: ambisynth-render-audio <out.ogg> [hours, default 2]}
       seconds=$(awk -v h="''${2:-2}" 'BEGIN { printf "%d", h * 3600 }')
       # NRT renders FLAC with the instrument's state on six more channels,
       # then opusenc converts the stereo and the state becomes <out>.jsonl
@@ -241,7 +241,7 @@ let
       weston
     ];
     text = ''
-      audio=''${1:?usage: ambisynth-render-video <render.opus> [out.mkv]}
+      audio=''${1:?usage: ambisynth-render-video <render.ogg> [out.mkv]}
       state=''${audio%.*}.jsonl
       out=''${2:-''${audio%.*}.mkv}
       if [ ! -f "$state" ]; then

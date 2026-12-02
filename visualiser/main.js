@@ -423,7 +423,8 @@ const sky = new THREE.Mesh(
         // meteors from dread 0.4, up to 12 by 1: slow burning streaks, each
         // falling 10-24 s. The head leaves a train that glows and fades over
         // a couple of seconds; it burns out early with a flash, some breaking
-        // into fragments first; a new one starts somewhere else
+        // into fragments first; a new one starts somewhere else. Each is its
+        // own size, 0.4-1.8x, most of them small: all one size looked cloned
         float meteors = smoothstep(0.4, 1.0, uDread);
         for (int i = 0; i < 12; i++) {
           float fi = float(i);
@@ -433,6 +434,7 @@ const sky = new THREE.Mesh(
           float age = fract(phase);
           vec2 seed = vec2(fi, floor(phase));
           float burn = 0.55 + 0.35 * hash(seed + 11.0);
+          float size = 0.4 + 1.4 * pow(hash(seed + 17.0), 2.0);
           vec2 start = vec2((hash(seed) - 0.5) * 1.8, 0.6 + 0.2 * hash(seed + 3.0));
           vec2 fall = vec2((hash(seed + 5.0) - 0.5) * 0.5, -0.85);
           float reach = min(age, burn);
@@ -445,18 +447,18 @@ const sky = new THREE.Mesh(
           float since = (age - reach * k) * period;
           float fade = smoothstep(0.0, 0.05, age) * clamp(meteors * 12.0 - fi, 0.0, 1.0);
           vec3 trail = mix(vec3(0.5, 0.05, 0.0), vec3(1.6, 0.7, 0.2), exp(-since * 2.0));
-          vec3 m = trail * (smoothstep(0.0025, 0.0, dist) * 2.0 * exp(-since * 1.5)
-            + exp(-dist * 250.0) * 0.3 * exp(-since * 0.8)
-            + exp(-dist * 120.0) * 0.06 * exp(-since * 0.3));
+          vec3 m = trail * (smoothstep(0.0025 * size, 0.0, dist) * 2.0 * exp(-since * 1.5)
+            + exp(-dist * 250.0 / size) * 0.3 * exp(-since * 0.8)
+            + exp(-dist * 120.0 / size) * 0.06 * exp(-since * 0.3));
           float burning = step(age, burn);
-          m += vec3(2.0, 1.4, 0.8) * exp(-length(q - head) * 400.0) * 3.0 * burning;
+          m += vec3(2.0, 1.4, 0.8) * exp(-length(q - head) * 400.0 / size) * 3.0 * burning;
           // the flash as it burns out
-          m += vec3(2.0, 1.6, 1.0) * exp(-length(q - head) * 150.0) * 6.0 * (1.0 - burning) * exp(-(age - burn) * period * 3.0);
+          m += vec3(2.0, 1.6, 1.0) * exp(-length(q - head) * 150.0 / size) * 6.0 * (1.0 - burning) * exp(-(age - burn) * period * 3.0);
           if (hash(seed + 13.0) > 0.5) {
             float split = burn * 0.6;
             vec2 side = normalize(vec2(-fall.y, fall.x)) * max(reach - split, 0.0) * 0.08;
             float bits = burning * step(split, age);
-            m += vec3(1.8, 1.0, 0.5) * (exp(-length(q - head - side) * 600.0) + exp(-length(q - head + side * 0.7) * 600.0)) * 1.5 * bits;
+            m += vec3(1.8, 1.0, 0.5) * (exp(-length(q - head - side) * 600.0 / size) + exp(-length(q - head + side * 0.7) * 600.0 / size)) * 1.5 * bits;
           }
           col += fade * m;
         }
@@ -774,8 +776,9 @@ const glitch = new ShaderPass({
       float r = rand(vec2(floor(uv.y * 24.0), tick));
       float tear = uGlitch + 0.3 * uDread * step(0.95, rand(vec2(tick, 3.0)));
       uv.x += (r - 0.5) * 0.1 * tear * step(0.75, r);
-      // colour fringes, wider towards the edges
-      float ca = (0.0025 * uDread + 0.006 * uGlitch + 0.001 * uBeat) * (1.0 + dot(p, p));
+      // colour fringes, wider towards the edges. Halved: at full strength
+      // every meteor and the lava's edge split into a rainbow
+      float ca = (0.00125 * uDread + 0.003 * uGlitch + 0.0005 * uBeat) * (1.0 + dot(p, p));
       vec3 c = vec3(texture2D(tDiffuse, uv + vec2(ca, 0.0)).r,
                     texture2D(tDiffuse, uv).g,
                     texture2D(tDiffuse, uv - vec2(ca, 0.0)).b);

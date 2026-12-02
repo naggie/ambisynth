@@ -909,8 +909,14 @@ function draw(t, dt) {
   s.uSun.value.set(Math.sin(0.61), elevation, -Math.cos(0.61)).normalize();
   s.uDay.value = day;
   s.uTime.value = t;
-  // cloud cover swells and thins over a few minutes, and rain brings more
-  s.uCover.value = Math.min(0.4 + 0.15 * Math.sin(t / 90) + 0.45 * raining, 1);
+  // cloud cover swells and thins over a few minutes, and rain brings more.
+  // Where the slower wave meets a trough of the faster one, the cover drops
+  // below 0.15 and the clouds dissipate to a clear sky: about 2.5 min in
+  // every 27 without rain
+  s.uCover.value = Math.min(
+    0.4 + 0.15 * Math.sin(t / 90) + 0.2 * Math.sin(t / 347 + 2) + 0.45 * raining,
+    1,
+  );
   s.uRain.value = raining;
   s.uCello.value = state.cello;
   // the clouds drift on the wind, faster with dread

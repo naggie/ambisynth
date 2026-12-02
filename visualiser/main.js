@@ -881,9 +881,11 @@ function draw(t, dt) {
   horizon.lerpColors(nightHorizon, dayHorizon, day).lerp(dreadHorizon, state.dread);
   scroll += dt * (0.5 + 6 * state.engine);
   // the eye adapts: brighter exposure at night, back to normal by day or
-  // with dread
+  // with dread. Night is full by fullness 0.19 (day 0); below that the
+  // adaptation gives way, so the night deepens on into fullness 0
+  const deep = 1 - THREE.MathUtils.smoothstep(state.fullness, 0, 0.19);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(
-    THREE.MathUtils.lerp(1.6, 0.85, day),
+    THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.6, 0.6, deep), 0.85, day),
     0.85,
     state.dread,
   );

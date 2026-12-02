@@ -54,23 +54,23 @@ drop those lines if a render has none.
 
 Title:
 
-    Ambient Drone for Deep Focus | 2 Hours, Soft Rain and Slow Drifting Clouds (4K)
+> Ambient Drone for Deep Focus | 2 Hours, Soft Rain and Slow Drifting Clouds (4K HDR)
 
 Description:
 
-    Two hours of slow, evolving ambient drone with soft rain and distant machinery, under a sky that drifts from day to night with the music. For deep work, studying, reading or falling asleep.
-
-    Nothing here loops: no two minutes are the same. Rain, a far-off fan and the hum of a dishwasher drift in and out beneath the drone, and now and then a quiet cello chord rises and falls away.
-
-    When the music thins out the sun sets and the stars come up; when it fills back in, the day returns. Clouds move on the wind, and the rain falls when you hear it.
-
-    If it helps you focus or sleep, a like or a subscribe helps more people find it.
-
-    #ambient #drone #focusmusic #sleepmusic #studymusic #rainsounds #generativemusic #4k
+> Two hours of slow, evolving ambient drone with soft rain and distant machinery, under a sky that drifts from day to night with the music. Shot in 4K HDR: play it on an HDR screen for deep blacks, bright stars and a smooth night sky. For deep work, studying, reading or falling asleep.
+>
+> Nothing here loops: no two minutes are the same. Rain, a far-off fan and the hum of a dishwasher drift in and out beneath the drone, and now and then a quiet cello chord rises and falls away.
+>
+> When the music thins out the sun sets and the stars come up; when it fills back in, the day returns. Clouds move on the wind, and the rain falls when you hear it.
+>
+> If it helps you focus or sleep, a like or a subscribe helps more people find it.
+>
+> \#ambient #drone #focusmusic #sleepmusic #studymusic #rainsounds #generativemusic #4k #hdr
 
 Tags: ambient drone, ambient music, deep focus music, sleep music, study
 music, rain sounds, generative music, drone music, calm music, 4k ambient,
-relaxing sky, background music for work
+hdr ambient, relaxing sky, background music for work
 
 ## NixOS module
 

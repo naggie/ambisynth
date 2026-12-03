@@ -37,8 +37,11 @@ from playwright.sync_api import sync_playwright
 FPS = 30
 WIDTH = 3840
 HEIGHT = 2160
-# YouTube's guide for 4K30 HDR uploads is 44-56 Mbps
-BITRATE = 45_000_000
+# VP9 quantizer for every frame, 0-63, lower is better (see renderInit).
+# On 10 s of full-dread lava: 30 ran to 252 Mbps, 45 to 86, 50 to 66, 55 to
+# 51; 15 made batches too big for Chromium ("Cannot create a string longer
+# than 0x1fffffe8 characters")
+QUANTIZER = 50
 BATCH = FPS * 2
 
 site, state_path, audio, out, chromium = sys.argv[1:]
@@ -135,7 +138,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: print(f"page error: {e}", file=sys.stderr))
     page.goto(f"http://127.0.0.1:{server.server_port}/?render")
     page.wait_for_function("typeof window.renderInit === 'function'")
-    size = page.evaluate("c => renderInit(c)", {"fps": FPS, "bitrate": BITRATE})
+    size = page.evaluate("c => renderInit(c)", {"fps": FPS, "quantizer": QUANTIZER})
     ffmpeg.stdin.write(ivf_header(len(rows)))
     print(f"rendering {len(rows)} frames at {size}, {FPS} fps", file=sys.stderr)
 

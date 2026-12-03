@@ -810,7 +810,11 @@ const glitch = new ShaderPass({
       // rolling refresh bar, flicker and grain
       c *= 1.0 + 0.18 * uDread * smoothstep(0.85, 1.0, sin((vUv.y - uTime * 0.12) * 6.2832));
       c *= 1.0 - 0.1 * uDread * rand(vec2(tick, 1.0));
-      c = max(c + (rand(vUv + fract(uTime)) - 0.5) * 0.095 * uDread, 0.0);
+      // grain in 2x2 px cells, new 15 times a second, at half the old
+      // strength: fresh 1 px grain every frame starved the video encoder,
+      // and the lava blocked up around it
+      vec2 grainCell = floor(gl_FragCoord.xy / 2.0) + fract(floor(uTime * 15.0) * 0.618034) * 1000.0;
+      c = max(c + (rand(grainCell) - 0.5) * 0.05 * uDread, 0.0);
       // vignette
       c *= 1.0 - dot(p, p) * 0.55 * uDread;
       gl_FragColor = vec4(c, 1.0);
@@ -1138,7 +1142,7 @@ if (new URLSearchParams(location.search).has("render")) {
       colorSpace: { primaries: "bt2020", transfer: "pq", matrix: "bt2020-ncl", fullRange: false },
     });
     // a keyframe every 5 s
-    encoder.encode(frame, { keyFrame: i % (fps * 5) === 0 });
+    encoder.encode(frame, { keyFrame: i % (fps * 5) === 0, vp9: { quantizer } });
     frame.close();
     while (encoder.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 1));
   };
@@ -1162,15 +1166,19 @@ if (new URLSearchParams(location.search).has("render")) {
     const res = await fetch("/ivf", { method: "POST", body: out });
     if (!res.ok) throw new Error(`driver took no frames: ${res.status}`);
   };
+  let quantizer;
   window.renderInit = async (config) => {
     fps = config.fps;
+    quantizer = config.quantizer;
     const settings = {
       codec: "vp09.02.50.10", // profile 2, level 5 (4K30), 10 bit
       width,
       height,
       framerate: fps,
-      bitrate: config.bitrate,
-      bitrateMode: "variable",
+      // one quantizer for every frame, so the size follows the picture: at
+      // a 45 Mbps variable bitrate the full-dread lava ran to 71 Mbps and
+      // still blocked up
+      bitrateMode: "quantizer",
       // "realtime" was no faster (20.2 fps against 19.5 on a 10 s test)
       latencyMode: "quality",
       hardwareAcceleration: "prefer-software",

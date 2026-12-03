@@ -41,10 +41,10 @@ the default output device. Linux plays through PipeWire's JACK; macOS takes
 ## Rendering from the repo
 
 `nix develop` gives the commands, built from this checkout, and make; then
-`make` renders `renders/ambient-drone.ogg`, its `.jsonl` state and the
-4K video `renders/ambient-drone.mkv`. `make audio` stops at the sound;
-`make dread` renders `renders/ambient-drone-dread.mkv`, with dread
-wandering on its own; `make install` copies the renders to the NAS (audio
+`make` renders both pieces, `ambient-drone` and `ambient-drone-dread`
+(dread wandering on its own), into `renders/`: each `.ogg`, its `.jsonl`
+state and the 4K video `.mkv`. `make audio` stops at the sound; `make
+dread` renders only `renders/ambient-drone-dread.mkv`; `make install` copies the renders to the NAS (audio
 to `/data/shared/music/ambient/`, videos to
 `/data/shared/youtube/music/ambient/`), skipping unchanged files;
 `HOURS=0.1` sets the length (default 2). Re-enter `nix develop` after

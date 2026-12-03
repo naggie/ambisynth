@@ -14,8 +14,9 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 # Renders into renders/, using the commands from `nix develop`:
-#   make audio    renders/ambient-drone.ogg and its .jsonl state
-#   make video    renders/ambient-drone.mkv, 4K AV1 (Linux), from those
+#   make audio    renders/ambient-drone.ogg and ambient-drone-dread.ogg,
+#                 each with its .jsonl state
+#   make video    their 4K HDR VP9 videos (Linux), .mkv, from those
 #   make          both
 #   make dread    renders/ambient-drone-dread.mkv, dread wandering on its own
 #   make install  copies the renders to the NAS: audio to the music library,
@@ -28,9 +29,9 @@ OUT := renders
 
 all: video
 
-audio: $(OUT)/ambient-drone.ogg
+audio: $(OUT)/ambient-drone.ogg $(OUT)/ambient-drone-dread.ogg
 
-video: $(OUT)/ambient-drone.mkv
+video: $(OUT)/ambient-drone.mkv $(OUT)/ambient-drone-dread.mkv
 
 dread: $(OUT)/ambient-drone-dread.mkv
 

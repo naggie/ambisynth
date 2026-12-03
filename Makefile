@@ -43,7 +43,9 @@ $(OUT)/%.ogg $(OUT)/%.jsonl &: %.scd dronelib.scd
 $(OUT)/%.mkv: $(OUT)/%.ogg $(OUT)/%.jsonl $(wildcard visualiser/*)
 	ambisynth-render-video $< $@
 
+# /data is the NAS over sshfs; unmounted, there is no /data/shared
 install:
+	test -d /data/shared || { echo "make install: no /data/shared, NAS not mounted" >&2; exit 1; }
 	cp -pv --update $(wildcard $(OUT)/*.ogg) /data/shared/music/ambient/
 	cp -pv --update $(wildcard $(OUT)/*.mkv) /data/shared/youtube/music/ambient/
 

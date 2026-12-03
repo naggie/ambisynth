@@ -15,7 +15,7 @@
 #
 # Renders into renders/, using the commands from `nix develop`:
 #   make audio    renders/ambient-drone.ogg and ambient-drone-dread.ogg,
-#                 each with its .jsonl state
+#                 each with its .flac (for the video) and .jsonl state
 #   make video    their 4K HDR VP9 videos (Linux), .mkv, from those
 #   make          both
 #   make dread    renders/ambient-drone-dread.mkv, dread wandering on its own
@@ -37,11 +37,11 @@ dread: $(OUT)/ambient-drone-dread.mkv
 
 # the piece is the .scd of the same name. Each render depends on its
 # sources, else an edit leaves "Nothing to be done" while the render is stale
-$(OUT)/%.ogg $(OUT)/%.jsonl &: %.scd dronelib.scd
+$(OUT)/%.ogg $(OUT)/%.flac $(OUT)/%.jsonl &: %.scd dronelib.scd
 	mkdir -p $(OUT)
 	ambisynth-render-audio $(OUT)/$*.ogg $(HOURS) $*
 
-$(OUT)/%.mkv: $(OUT)/%.ogg $(OUT)/%.jsonl $(wildcard visualiser/*)
+$(OUT)/%.mkv: $(OUT)/%.flac $(OUT)/%.jsonl $(wildcard visualiser/*)
 	ambisynth-render-video $< $@
 
 # /data is the NAS over sshfs; unmounted, there is no /data/shared
@@ -54,6 +54,6 @@ clean:
 	rm -rf $(OUT)
 
 # keep the audio: make would delete it as an intermediate of the .mkv
-.PRECIOUS: $(OUT)/%.ogg $(OUT)/%.jsonl
+.PRECIOUS: $(OUT)/%.ogg $(OUT)/%.flac $(OUT)/%.jsonl
 
 .PHONY: all audio video dread install clean

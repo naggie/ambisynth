@@ -16,11 +16,12 @@
 # ambisynth: generative ambient drone and its visualiser.
 # ambisynth-drone plays ambient-drone.scd until Ctrl+C.
 # ambisynth-render-audio <out.ogg> [hours] [piece] renders it offline, 2 h
-# unless hours is given, and writes <out>.jsonl beside it: the instrument's
-# state, one line per video frame at 30 fps. piece picks another .scd, e.g.
-# ambient-drone-dread (dread wandering on its own).
-# ambisynth-render-video <render.ogg> [out.mkv] (Linux) makes a 4K 30 fps
-# HDR VP9 video of a render from its .ogg and .jsonl: the visualiser stepped
+# unless hours is given, and writes <out>.flac (lossless, for the video) and
+# <out>.jsonl beside it: the instrument's state, one line per video frame at
+# 30 fps. piece picks another .scd, e.g. ambient-drone-dread (dread
+# wandering on its own).
+# ambisynth-render-video <render.flac> [out.mkv] (Linux) makes a 4K 30 fps
+# HDR VP9 video of a render from its .flac and .jsonl: the visualiser stepped
 # frame by frame from the state, so no frame is dropped however slow. Runs
 # for hours (rendering, not playing).
 # ambisynth-drone-interactive plays ambient-drone-interactive.scd, a live,
@@ -209,12 +210,14 @@ let
       seconds=$(awk -v h="''${2:-2}" 'BEGIN { printf "%d", h * 3600 }')
       # NRT renders FLAC with the instrument's state on six more channels,
       # then opusenc converts the stereo and the state becomes <out>.jsonl
-      # for ambisynth-render-video. The temp files sit beside the output: 2 h
-      # of 24-bit FLAC is ~0.7 GB, too much for a tmpfs /tmp
+      # for ambisynth-render-video. The stereo is kept as <out>.flac for the
+      # video: YouTube re-encodes all audio, so given the Opus it compressed
+      # it twice. The temp files sit beside the output: 2 h of 24-bit FLAC
+      # is ~0.7 GB, too much for a tmpfs /tmp
       all=$(mktemp --suffix=.flac -p "$(dirname "$out")")
-      flac=$(mktemp --suffix=.flac -p "$(dirname "$out")")
+      flac=''${out%.*}.flac
       cover=$(mktemp --suffix=.jpg -p "$(dirname "$out")")
-      trap 'rm -f "$all" "$flac" "$cover"' EXIT
+      trap 'rm -f "$all" "$cover"' EXIT
       "$sclang" "${scd}/''${3:-ambient-drone}.scd" "$all" "$seconds" state
       ffmpeg -v error -y -i "$all" -af "pan=stereo|c0=c0|c1=c1" -c:a flac "$flac"
       ffmpeg -v error -i "$all" -af "pan=6c|c0=c2|c1=c3|c2=c4|c3=c5|c4=c6|c5=c7,aresample=30" -f f32le - |
@@ -243,7 +246,7 @@ let
       weston
     ];
     text = ''
-      audio=''${1:?usage: ambisynth-render-video <render.ogg> [out.mkv]}
+      audio=''${1:?usage: ambisynth-render-video <render.flac> [out.mkv]}
       state=''${audio%.*}.jsonl
       out=''${2:-''${audio%.*}.mkv}
       if [ ! -f "$state" ]; then

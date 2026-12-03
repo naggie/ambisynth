@@ -12,16 +12,17 @@ consumes it as a flake input.
 
 - `ambisynth-drone` plays `ambient-drone.scd` until Ctrl+C
 - `ambisynth-render-audio <out.ogg> [hours] [piece]` renders it offline,
-  2 h unless hours is given, and writes `<out>.jsonl` beside it: the
-  instrument's state (dread, fullness, cello, engine, activity, rain), one
+  2 h unless hours is given, and writes `<out>.flac` (lossless stereo, for
+  the video) and `<out>.jsonl` beside it: the instrument's state (dread, fullness, cello, engine, activity, rain), one
   line per video frame at 30 fps. `piece` picks another `.scd`, e.g.
   `ambient-drone-dread`
-- `ambisynth-render-video <render.ogg> [out.mkv]` (Linux) makes a 4K
-  30 fps HDR video (10-bit VP9, PQ, BT.2020) from a render's `.ogg` and
+- `ambisynth-render-video <render.flac> [out.mkv]` (Linux) makes a 4K
+  30 fps HDR video (10-bit VP9, PQ, BT.2020) from a render's `.flac` and
   `.jsonl`: the visualiser is stepped frame by frame from the state, so no
   frame is dropped. On orcbrute it runs at ~37 fps when calm and ~15 fps
   with dread. HDR because YouTube keeps 10 bits only for HDR uploads; its
-  8-bit encode blocked up in the dark sky
+  8-bit encode blocked up in the dark sky. The audio stays FLAC: YouTube
+  re-encodes all audio, so Opus would be compressed twice
 - `ambisynth-drone-interactive` plays `ambient-drone-interactive.scd`, the
   live, controllable copy. While it plays:
   - `ambisynth-drone-interactive set-dread|set-fullness|set-cello|set-engine <0-1>`
@@ -42,8 +43,8 @@ the default output device. Linux plays through PipeWire's JACK; macOS takes
 
 `nix develop` gives the commands, built from this checkout, and make; then
 `make` renders both pieces, `ambient-drone` and `ambient-drone-dread`
-(dread wandering on its own), into `renders/`: each `.ogg`, its `.jsonl`
-state and the 4K video `.mkv`. `make audio` stops at the sound; `make
+(dread wandering on its own), into `renders/`: each `.ogg`, `.flac`, its
+`.jsonl` state and the 4K video `.mkv`. `make audio` stops at the sound; `make
 dread` renders only `renders/ambient-drone-dread.mkv`; `make install` copies the renders to the NAS (audio
 to `/data/shared/music/ambient/`, videos to
 `/data/shared/youtube/music/ambient/`), skipping unchanged files;

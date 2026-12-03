@@ -24,7 +24,7 @@
 # YouTube reads. No ST 2086 mastering metadata or MaxCLL: without them
 # YouTube assumes a 1000 nit BT.2020 display (Sony BVM-X300), the peak the
 # page grades to.
-# Usage: render-video.py <site dir> <state.jsonl> <audio.ogg> <out.mkv> <chromium>
+# Usage: render-video.py <site dir> <state.jsonl> <audio.flac> <out.mkv> <chromium>
 import http.server
 import json
 import subprocess

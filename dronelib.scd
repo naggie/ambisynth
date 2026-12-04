@@ -411,11 +411,14 @@
 // fullness, cello (its calm lever), engine, activity and rain. Rendering,
 // these are channels 2-7 of the file beside the stereo mix, so the video
 // follows the sound to the sample. Runs last, after everything that writes
-// these buses, and clears the rain bus, which the rain synths add to
+// these buses, and clears the rain bus, which the rain synths add to.
+// Dread is ramped linearly over 1 s: ambient-drone-dread.scd steps it once
+// a second, and taken raw the camera tilt jerked ~0.3 degrees each second
+// (the synths that hear dread lag it 10-20 s, so the sound never stepped)
 ~defs = ~defs.add(SynthDef(\tap, { |out = 0, dbus = 0, fbus = 0, cellobus = 0, ebus = 0, abus = 0, rbus = 0|
     var rain = In.kr(rbus).clip(0, 1);
     ReplaceOut.kr(rbus, 0);
-    Out.ar(out, K2A.ar([In.kr(dbus), In.kr(fbus), In.kr(cellobus), In.kr(ebus), In.kr(abus), rain]));
+    Out.ar(out, K2A.ar([Ramp.kr(In.kr(dbus), 1), In.kr(fbus), In.kr(cellobus), In.kr(ebus), In.kr(abus), rain]));
 }));
 
 ~defs = ~defs.add(SynthDef(\master, { |in, win, gin, dbus = 0, out = 0, level = 39, mix = 0.25, gain = 1, space = 0, layers = 0, fbus = 0, quit = 0|

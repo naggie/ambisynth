@@ -20,7 +20,7 @@
 // high (0.4-1.2), clipped to 0-1. Run in sclang, not as a lever synth:
 // the routines (ghosts, dread events, layers, bloom) read ~dread, and a
 // render cannot read a server bus back. Stepped once a second; dbus readers
-// lag 10-20 s, which smooths the steps.
+// lag 10-20 s, which smooths the steps; the state tap ramps them for the video.
 //
 // Usage as ambient-drone.scd: `sclang ambient-drone-dread.scd` plays live;
 // `sclang ambient-drone-dread.scd out.flac [seconds] [state]` renders.

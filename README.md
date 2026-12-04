@@ -83,6 +83,31 @@ Tags: ambient drone, ambient music, deep focus music, sleep music, study
 music, rain sounds, generative music, drone music, calm music, 4k ambient,
 relaxing sky, background music for work
 
+### Dread render
+
+For `ambient-drone-dread`. Dread wanders at random, so watch the render
+first: a render that stays calm for long spells may not earn the title.
+
+Title:
+
+> Apocalyptic Ambient Drone | 2 Hours of Dread, Lava and a Dying Sky (4K)
+
+Description:
+
+> Two hours of slow ambient drone that keeps sliding from calm into dread and back. For a while it is soft rain under a drifting sky. Then the sky drains to black and red, the view sinks to a field of lava, meteors fall and a heartbeat rises under it all.
+>
+> Nothing here loops. Dread comes and goes on its own, in long swells of several minutes. As it rises the drone drifts out of tune, low notes beat against each other, a deep rumble grows and the tape starts to warble. Now and then the cellos leave their chord for wrong notes. When the dread falls away they glide back, the rain returns and the sun comes up again.
+>
+> For dark focus sessions, writing, tabletop games, or days when the world feels like this.
+>
+> If you like it, a like or a subscribe helps more people find it.
+>
+> \#darkambient #ambient #drone #apocalyptic #horrorambient #dronemusic #generativemusic #4k
+
+Tags: dark ambient, apocalyptic ambient, ambient drone, drone music, horror
+ambient, dread, dark focus music, tabletop rpg ambience, generative music,
+lava, meteors, 4k ambient, end of the world
+
 ## NixOS module
 
 `nixosModules.default` (`service.nix`) adds user services, off by default:

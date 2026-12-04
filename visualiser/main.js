@@ -729,7 +729,7 @@ rain.frustumCulled = false;
 scene.add(rain);
 
 // --- post: bloom, then a CRT that comes in with dread, none when calm: curvature,
-// wandering rows, tearing, colour fringes, scanlines, flicker, grain ---------
+// wandering rows, tearing, colour fringes, scanlines, flicker -----------------
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -807,14 +807,13 @@ const glitch = new ShaderPass({
       // scanlines and aperture grille
       c *= 1.0 - 0.47 * uDread * (0.5 + 0.5 * sin(gl_FragCoord.y * 1.6));
       c *= 1.0 - 0.15 * uDread * (0.5 + 0.5 * sin(gl_FragCoord.x * 2.1));
-      // rolling refresh bar, flicker and grain
+      // rolling refresh bar and flicker. No grain: fresh 1 px grain every
+      // frame starved the VP9 encoder and the lava blocked up; 2x2 px grain
+      // new 15 times a second at quantizer 50 still made the 2 h dread
+      // render 46.8 GB against 5.4 GB calm. VP9 has no film grain synthesis
+      // and YouTube re-encodes anyway, so the grain is gone
       c *= 1.0 + 0.18 * uDread * smoothstep(0.85, 1.0, sin((vUv.y - uTime * 0.12) * 6.2832));
       c *= 1.0 - 0.1 * uDread * rand(vec2(tick, 1.0));
-      // grain in 2x2 px cells, new 15 times a second, at half the old
-      // strength: fresh 1 px grain every frame starved the video encoder,
-      // and the lava blocked up around it
-      vec2 grainCell = floor(gl_FragCoord.xy / 2.0) + fract(floor(uTime * 15.0) * 0.618034) * 1000.0;
-      c = max(c + (rand(grainCell) - 0.5) * 0.05 * uDread, 0.0);
       // vignette
       c *= 1.0 - dot(p, p) * 0.55 * uDread;
       gl_FragColor = vec4(c, 1.0);

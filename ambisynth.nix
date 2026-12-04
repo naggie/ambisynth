@@ -91,16 +91,16 @@ let
     liblo
     procps
   ]
-  ++ lib.optionals stdenvNoCC.isLinux [
+  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [
     pipewire
     pipewire.jack
     supercollider
     wireplumber
   ]
-  ++ lib.optionals stdenvNoCC.isDarwin [ switchaudio-osx ];
+  ++ lib.optionals stdenvNoCC.hostPlatform.isDarwin [ switchaudio-osx ];
   setup =
     (
-      if stdenvNoCC.isDarwin then
+      if stdenvNoCC.hostPlatform.isDarwin then
         # plays through CoreAudio's default output. No QT_QPA_PLATFORM: the
         # bundle ships only the cocoa platform plugin
         ''
@@ -352,6 +352,6 @@ symlinkJoin {
     ambisynth-thx
     ambisynth-visualiser
   ]
-  ++ lib.optionals stdenvNoCC.isLinux [ ambisynth-render-video ];
+  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ ambisynth-render-video ];
   meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;
 }

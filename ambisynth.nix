@@ -21,7 +21,7 @@
 # 30 fps. piece picks another .scd, e.g. ambient-drone-dread (dread
 # wandering on its own).
 # ambisynth-render-video <render.flac> [out.mkv] (Linux) makes a 4K 30 fps
-# HDR VP9 video of a render from its .flac and .jsonl: the visualiser stepped
+# VP9 video of a render from its .flac and .jsonl: the visualiser stepped
 # frame by frame from the state, so no frame is dropped however slow. Runs
 # for hours (rendering, not playing).
 # ambisynth-drone-interactive plays ambient-drone-interactive.scd, a live,

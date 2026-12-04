@@ -17,11 +17,11 @@ consumes it as a flake input.
   line per video frame at 30 fps. `piece` picks another `.scd`, e.g.
   `ambient-drone-dread`
 - `ambisynth-render-video <render.flac> [out.mkv]` (Linux) makes a 4K
-  30 fps HDR video (10-bit VP9, PQ, BT.2020) from a render's `.flac` and
+  30 fps video (10-bit SDR VP9, BT.709) from a render's `.flac` and
   `.jsonl`: the visualiser is stepped frame by frame from the state, so no
   frame is dropped. On orcbrute it runs at ~37 fps when calm and ~15 fps
-  with dread. HDR because YouTube keeps 10 bits only for HDR uploads; its
-  8-bit encode blocked up in the dark sky. The audio stays FLAC: YouTube
+  with dread. 10-bit so the dark sky does not band without dither. HDR made
+  the sun look wrong. The audio stays FLAC: YouTube
   re-encodes all audio, so Opus would be compressed twice
 - `ambisynth-drone-interactive` plays `ambient-drone-interactive.scd`, the
   live, controllable copy. While it plays:
@@ -60,11 +60,11 @@ drop those lines if a render has none.
 
 Title:
 
-> Ambient Drone for Deep Focus | 2 Hours, Soft Rain and Slow Drifting Clouds (4K HDR)
+> Ambient Drone for Deep Focus | 2 Hours, Soft Rain and Slow Drifting Clouds (4K)
 
 Description:
 
-> Two hours of slow, evolving ambient drone with soft rain and distant machinery, under a sky that drifts from day to night with the music. Shot in 4K HDR: play it on an HDR screen for deep blacks, bright stars and a smooth night sky. For deep work, studying, reading or falling asleep.
+> Two hours of slow, evolving ambient drone with soft rain and distant machinery, under a sky that drifts from day to night with the music. For deep work, studying, reading or falling asleep.
 >
 > Nothing here loops: no two minutes are the same. Rain, a far-off fan and the hum of a dishwasher drift in and out beneath the drone, and now and then a quiet cello chord rises and falls away.
 >
@@ -72,11 +72,11 @@ Description:
 >
 > If it helps you focus or sleep, a like or a subscribe helps more people find it.
 >
-> \#ambient #drone #focusmusic #sleepmusic #studymusic #rainsounds #generativemusic #4k #hdr
+> \#ambient #drone #focusmusic #sleepmusic #studymusic #rainsounds #generativemusic #4k
 
 Tags: ambient drone, ambient music, deep focus music, sleep music, study
 music, rain sounds, generative music, drone music, calm music, 4k ambient,
-hdr ambient, relaxing sky, background music for work
+relaxing sky, background music for work
 
 ## NixOS module
 

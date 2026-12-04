@@ -1003,12 +1003,12 @@ function draw(t, dt) {
 
 // ?render: for ambisynth-render-video. No panel and no clock: the driver
 // hands over the synth's recorded state a batch of frames at a time, each
-// frame is drawn at a fixed step and encoded here to 10-bit HDR VP9, and the
+// frame is drawn at a fixed step and encoded here to 10-bit SDR VP9, and the
 // encoded chunks go back to the driver, which muxes them with the audio and
-// tags them PQ/BT.2020. Nothing is timed by the wall clock, so a slow frame
-// is late, never dropped.
-// HDR because YouTube cuts an SDR upload to 8 bits and only an HDR one keeps
-// 10 (at a higher bitrate); its 8-bit encode blocked up in the dark sky.
+// tags them BT.709. Nothing is timed by the wall clock, so a slow frame is
+// late, never dropped.
+// 10-bit so the dark sky needs no dither: 8-bit AV1 banded it undithered,
+// and dither (or grain) is noise the encoder spends its bits on.
 // Tried and dropped, at 4K on orcbrute (RX 9060 XT, 32 cores):
 // - WebCodecs' hardware H.264 (VA-API): a bare "Encoding error", and its
 //   flush hung, even for plain frames
@@ -1016,14 +1016,17 @@ function draw(t, dt) {
 //   1.2 s to POST and 0.8 s over a WebSocket, and the page grew to 13 GB
 // - 10-bit AV1: Chromium 158 rejects av01.0.12M.10 and av01.0.13M.10, so
 //   VP9 profile 2. Its 8-bit AV1 managed ~33 fps on a test pattern
+// - HDR (PQ, BT.2020, highlights up to 1000 nits, tagged for YouTube,
+//   which only keeps 10 bits for HDR uploads): the sun and its glare looked
+//   wrong, so back to SDR
 // - a float canvas for the HDR output: drawingBufferStorage(RGBA16F)
 //   silently gave RGBA8. The composer's own targets are half float, so the
-//   last pass is read from there and packed below instead
+//   last pass is read from there and packed below
 // Only the encoded bytes (well under 1 MB a frame) leave the page.
 if (new URLSearchParams(location.search).has("render")) {
   panel.hidden = true;
-  // the SDR OutputPass is for the screen; here the composer's last pass
-  // stays in its half-float target, linear, for the HDR pack below
+  // OutputPass draws to the RGBA8 canvas; here the composer's last pass
+  // stays in its half-float target, linear, for the 10-bit pack below
   composer.removePass(output);
   composer.renderToScreen = false;
   const width = renderer.domElement.width;
@@ -1067,43 +1070,30 @@ if (new URLSearchParams(location.search).has("render")) {
           return clamp(outM * v, 0.0, 1.0);
         }
 
-        // ACES clips by ~3 (scene, after exposure). Above 1.5 (ACES at
-        // ~0.85) the brightest channel's excess adds up to 3.93x SDR white
-        // on top, in the pixel's own hue: SDR white sits at 203 nits
-        // (BT.2408), so lightning, the sun and the brightest cloud tops
-        // reach toward 1000 nits and the rest grades as in SDR
-        vec3 hdr(vec3 c) {
-          float m = max(max(c.r, c.g), c.b);
-          vec3 extra = m > 1.5 ? c / m * 3.93 * (1.0 - exp(-(m - 1.5) / 4.0)) : vec3(0.0);
-          return aces(c) + extra;
-        }
-
-        // BT.709 linear in units of SDR white -> BT.2020, then PQ (ST 2084)
-        vec3 pqAt(ivec2 p) {
+        // tone mapped, then the sRGB curve, as OutputPass gives the screen.
+        // Tagged BT.709, which players show at about the same gamma
+        vec3 srgbAt(ivec2 p) {
           // the frame's row 0 is the top, the texture's the bottom
-          vec3 c = max(texelFetch(tDiffuse, ivec2(p.x, int(uSize.y) - 1 - p.y), 0).rgb, 0.0) * uExposure;
-          const mat3 toBT2020 = mat3(vec3(0.6274, 0.0691, 0.0164), vec3(0.3293, 0.9195, 0.0880),
-                                     vec3(0.0433, 0.0113, 0.8956));
-          vec3 l = pow(max(toBT2020 * hdr(c), 0.0) * (203.0 / 10000.0), vec3(0.1593017578125));
-          return pow((0.8359375 + 18.8515625 * l) / (1.0 + 18.6875 * l), vec3(78.84375));
+          vec3 c = aces(max(texelFetch(tDiffuse, ivec2(p.x, int(uSize.y) - 1 - p.y), 0).rgb, 0.0) * uExposure);
+          return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
         }
 
         float luma(vec3 e) {
-          return dot(e, vec3(0.2627, 0.6780, 0.0593));
+          return dot(e, vec3(0.2126, 0.7152, 0.0722));
         }
 
-        // sample s of the I420P10 frame, 10-bit limited range (BT.2020 NCL)
+        // sample s of the I420P10 frame, 10-bit limited range (BT.709)
         int sampleAt(int s) {
           int w = int(uSize.x);
           int n = w * int(uSize.y);
-          if (s < n) return int(round(64.0 + 876.0 * luma(pqAt(ivec2(s % w, s / w)))));
+          if (s < n) return int(round(64.0 + 876.0 * luma(srgbAt(ivec2(s % w, s / w)))));
           s -= n;
           bool v = s >= n / 4;
           if (v) s -= n / 4;
-          // chroma from the mean of its 2x2 block, in PQ
+          // chroma from the mean of its 2x2 block, gamma encoded
           ivec2 p = ivec2(s % (w / 2), s / (w / 2)) * 2;
-          vec3 e = (pqAt(p) + pqAt(p + ivec2(1, 0)) + pqAt(p + ivec2(0, 1)) + pqAt(p + ivec2(1, 1))) * 0.25;
-          float c = v ? (e.r - luma(e)) / 1.4746 : (e.b - luma(e)) / 1.8814;
+          vec3 e = (srgbAt(p) + srgbAt(p + ivec2(1, 0)) + srgbAt(p + ivec2(0, 1)) + srgbAt(p + ivec2(1, 1))) * 0.25;
+          float c = v ? (e.r - luma(e)) / 1.5748 : (e.b - luma(e)) / 1.8556;
           return int(round(512.0 + 896.0 * c));
         }
 
@@ -1138,7 +1128,7 @@ if (new URLSearchParams(location.search).has("render")) {
       codedHeight: height,
       timestamp: Math.round((i * 1e6) / fps),
       duration: Math.round(1e6 / fps),
-      colorSpace: { primaries: "bt2020", transfer: "pq", matrix: "bt2020-ncl", fullRange: false },
+      colorSpace: { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false },
     });
     // a keyframe every 5 s
     encoder.encode(frame, { keyFrame: i % (fps * 5) === 0, vp9: { quantizer } });

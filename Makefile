@@ -16,7 +16,7 @@
 # Renders into renders/, using the commands from `nix develop`:
 #   make audio    renders/ambient-drone.ogg and ambient-drone-dread.ogg,
 #                 each with its .flac (for the video) and .jsonl state
-#   make video    their 4K HDR VP9 videos (Linux), .mkv, from those
+#   make video    their 4K VP9 videos (Linux), .mkv, from those
 #   make          both
 #   make dread    renders/ambient-drone-dread.mkv, dread wandering on its own
 #   make install  copies the renders to the NAS: audio to the music library,

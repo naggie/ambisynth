@@ -17,13 +17,10 @@
 # The video half of ambisynth-render-video (see ambisynth.nix), which runs
 # this inside a headless weston so Chromium gets the GPU: serves the
 # visualiser, steps it through the state ambisynth-render-audio recorded
-# (one JSON line per frame), and has the page POST the 10-bit HDR VP9 it
+# (one JSON line per frame), and has the page POST the 10-bit SDR VP9 it
 # encodes, as IVF frames, to pipe into ffmpeg, which muxes in the audio and
-# tags the video PQ/BT.2020 without re-encoding either. The VP9 bitstream has
-# no field for the transfer function, so the tags go in the container, which
-# YouTube reads. No ST 2086 mastering metadata or MaxCLL: without them
-# YouTube assumes a 1000 nit BT.2020 display (Sony BVM-X300), the peak the
-# page grades to.
+# tags the video BT.709 without re-encoding either. The VP9 bitstream has no
+# field for the transfer function, so the tags go in the container.
 # Usage: render-video.py <site dir> <state.jsonl> <audio.flac> <out.mkv> <chromium>
 import http.server
 import json
@@ -38,9 +35,10 @@ FPS = 30
 WIDTH = 3840
 HEIGHT = 2160
 # VP9 quantizer for every frame, 0-63, lower is better (see renderInit).
-# On 10 s of full-dread lava: 30 ran to 252 Mbps, 45 to 86, 50 to 66, 55 to
-# 51; 15 made batches too big for Chromium ("Cannot create a string longer
-# than 0x1fffffe8 characters")
+# On 10 s of full-dread lava, HDR with grain: 30 ran to 252 Mbps, 45 to 86,
+# 50 to 66, 55 to 51; 15 made batches too big for Chromium ("Cannot create a
+# string longer than 0x1fffffe8 characters"). At 50, SDR and no grain: 22
+# Mbps on 60 s at dread 0.86, 1.7 Mbps on a calm sunny sky
 QUANTIZER = 50
 BATCH = FPS * 2
 
@@ -71,11 +69,11 @@ ffmpeg = subprocess.Popen(
         "-c",
         "copy",
         "-color_primaries",
-        "bt2020",
+        "bt709",
         "-color_trc",
-        "smpte2084",
+        "bt709",
         "-colorspace",
-        "bt2020nc",
+        "bt709",
         "-color_range",
         "tv",
         "-shortest",

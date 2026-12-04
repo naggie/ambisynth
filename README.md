@@ -23,6 +23,9 @@ consumes it as a flake input.
   with dread. 10-bit so the dark sky does not band without dither. HDR made
   the sun look wrong. The audio stays FLAC: YouTube
   re-encodes all audio, so Opus would be compressed twice
+- `ambisynth-render-preview <render.mkv> [out.mp4]` (Linux) cuts a 1 min
+  720p H.264 preview from a video, at its minute of most dread (then
+  fullest) per the `.jsonl` beside it
 - `ambisynth-drone-interactive` plays `ambient-drone-interactive.scd`, the
   live, controllable copy. While it plays:
   - `ambisynth-drone-interactive set-dread|set-fullness|set-cello|set-engine <0-1>`
@@ -44,7 +47,9 @@ the default output device. Linux plays through PipeWire's JACK; macOS takes
 `nix develop` gives the commands, built from this checkout, and make; then
 `make` renders both pieces, `ambient-drone` and `ambient-drone-dread`
 (dread wandering on its own), into `renders/`: each `.ogg`, `.flac`, its
-`.jsonl` state and the 4K video `.mkv`. `make audio` stops at the sound; `make
+`.jsonl` state, the 4K video `.mkv` and a 1 min 720p preview
+`-preview.mp4`. `make audio` stops at the sound; `make preview` makes only
+the previews; `make
 dread` renders only `renders/ambient-drone-dread.mkv`; `make install` copies the renders to the NAS (audio
 to `/data/shared/music/ambient/`, videos to
 `/data/shared/youtube/music/ambient/`), skipping unchanged files;
@@ -100,7 +105,7 @@ relaxing sky, background music for work
   documented at the top
 - `visualiser/` is the page, `main.js` documents the scene and its render
   mode
-- `state-jsonl.py` and `render-video.py` are the render commands' Python
+- `state-jsonl.py`, `render-video.py` and `preview-start.py` are the render commands' Python
   halves
 - `docs/ambisynth-visualiser/` holds the staged design docs for wiring the
   visualiser to the synth and rendering video

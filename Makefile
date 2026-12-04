@@ -17,7 +17,9 @@
 #   make audio    renders/ambient-drone.ogg and ambient-drone-dread.ogg,
 #                 each with its .flac (for the video) and .jsonl state
 #   make video    their 4K VP9 videos (Linux), .mkv, from those
-#   make          both
+#   make preview  1 min 720p H.264 previews, .mp4, cut from the videos at
+#                 the minute of most dread (then fullest)
+#   make          all three
 #   make dread    renders/ambient-drone-dread.mkv, dread wandering on its own
 #   make install  copies the renders to the NAS: audio to the music library,
 #                 videos beside the YouTube ambient archive. Copies what is
@@ -27,11 +29,13 @@
 HOURS ?= 2
 OUT := renders
 
-all: video
+all: video preview
 
 audio: $(OUT)/ambient-drone.ogg $(OUT)/ambient-drone-dread.ogg
 
 video: $(OUT)/ambient-drone.mkv $(OUT)/ambient-drone-dread.mkv
+
+preview: $(OUT)/ambient-drone-preview.mp4 $(OUT)/ambient-drone-dread-preview.mp4
 
 dread: $(OUT)/ambient-drone-dread.mkv
 
@@ -44,6 +48,9 @@ $(OUT)/%.ogg $(OUT)/%.flac $(OUT)/%.jsonl &: %.scd dronelib.scd
 $(OUT)/%.mkv: $(OUT)/%.flac $(OUT)/%.jsonl $(wildcard visualiser/*)
 	ambisynth-render-video $< $@
 
+$(OUT)/%-preview.mp4: $(OUT)/%.mkv $(OUT)/%.jsonl preview-start.py
+	ambisynth-render-preview $< $@
+
 # /data is the NAS over sshfs; unmounted, there is no /data/shared
 install:
 	test -d /data/shared || { echo "make install: no /data/shared, NAS not mounted" >&2; exit 1; }
@@ -53,7 +60,8 @@ install:
 clean:
 	rm -rf $(OUT)
 
-# keep the audio: make would delete it as an intermediate of the .mkv
-.PRECIOUS: $(OUT)/%.ogg $(OUT)/%.flac $(OUT)/%.jsonl
+# keep the audio and video: make would delete them as intermediates of the
+# .mkv and the preview
+.PRECIOUS: $(OUT)/%.ogg $(OUT)/%.flac $(OUT)/%.jsonl $(OUT)/%.mkv
 
-.PHONY: all audio video dread install clean
+.PHONY: all audio video preview dread install clean

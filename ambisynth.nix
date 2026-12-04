@@ -24,6 +24,9 @@
 # VP9 video of a render from its .flac and .jsonl: the visualiser stepped
 # frame by frame from the state, so no frame is dropped however slow. Runs
 # for hours (rendering, not playing).
+# ambisynth-render-preview <render.mkv> [out.mp4] (Linux) cuts a 1 min 720p
+# H.264 preview from a video, at its minute of most dread (then fullest),
+# picked from the .jsonl beside it.
 # ambisynth-drone-interactive plays ambient-drone-interactive.scd, a live,
 # controllable version after Peep, the network auralizer (Gilfix and Couch,
 # LISA 2000): states as continuous sound, events as short ones.
@@ -274,6 +277,25 @@ let
     '';
   };
 
+  # cuts from the finished .mkv, so the preview is the video as rendered
+  ambisynth-render-preview = writeShellApplication {
+    name = "ambisynth-render-preview";
+    runtimeInputs = [
+      ffmpeg-headless
+      python3
+    ];
+    text = ''
+      video=''${1:?usage: ambisynth-render-preview <render.mkv> [out.mp4]}
+      state=''${video%.*}.jsonl
+      out=''${2:-''${video%.*}-preview.mp4}
+      start=$(python3 ${./preview-start.py} <"$state")
+      # 8-bit yuv420p: browsers and phones play 10-bit H.264 badly or not at all
+      ffmpeg -v error -y -ss "$start" -t 60 -i "$video" \
+          -vf scale=-2:720 -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p \
+          -c:a aac -b:a 192k -movflags +faststart "$out"
+    '';
+  };
+
   ambisynth-drone-interactive = writeShellApplication {
     name = "ambisynth-drone-interactive";
     runtimeInputs = playInputs;
@@ -352,6 +374,9 @@ symlinkJoin {
     ambisynth-thx
     ambisynth-visualiser
   ]
-  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [ ambisynth-render-video ];
+  ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [
+    ambisynth-render-video
+    ambisynth-render-preview
+  ];
   meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;
 }

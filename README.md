@@ -116,6 +116,8 @@ lava, meteors, 4k ambient, end of the world
 - `ambisynth-dread` holds it at full dread while running
 - `ambisynth-journal` plays an event for each journal entry at warning or
   worse
+- `ambisynth-failed`, started with `ambisynth-journal`, holds it at full
+  dread while any system or user unit has failed
 
 ## Files
 

@@ -86,6 +86,7 @@ in
     description = "ambisynth sounds for journal warnings and errors";
     bindsTo = [ "ambisynth-drone.service" ];
     after = [ "ambisynth-drone.service" ];
+    wants = [ "ambisynth-failed.service" ];
     unitConfig.ConditionUser = "naggie";
     serviceConfig.ExecStart = pkgs.writeShellScript "ambisynth-journal" ''
       set -eo pipefail
@@ -101,6 +102,36 @@ in
               esac
               ${ambisynth}/bin/ambisynth-drone-interactive play-sound "$level"
           done
+    '';
+  };
+
+  # Holds the drone at full dread while any unit, system or user, has failed.
+  # Polled: set-dread holds for a minute, so it is resent anyway. Once none
+  # has failed it sets dread back to 0 rather than waiting out the hold; with
+  # ambisynth-dread also running, that resends 1 within a second. Started
+  # with ambisynth-journal and stopped with it (and so with the drone).
+  systemd.user.services.ambisynth-failed = {
+    description = "ambisynth drone at full dread while units have failed";
+    bindsTo = [ "ambisynth-journal.service" ];
+    after = [ "ambisynth-journal.service" ];
+    unitConfig.ConditionUser = "naggie";
+    serviceConfig.ExecStart = pkgs.writeShellScript "ambisynth-failed" ''
+      set -e
+      failed=0
+      trap 'exit 0' TERM
+      trap '[ $failed = 0 ] || ${ambisynth}/bin/ambisynth-drone-interactive set-dread 0' EXIT
+      while true; do
+          system=$(${pkgs.coreutils}/bin/timeout 10 ${pkgs.systemd}/bin/systemctl --failed --no-legend --plain)
+          user=$(${pkgs.coreutils}/bin/timeout 10 ${pkgs.systemd}/bin/systemctl --user --failed --no-legend --plain)
+          if [ -n "$system$user" ]; then
+              failed=1
+              ${ambisynth}/bin/ambisynth-drone-interactive set-dread 1
+          elif [ $failed = 1 ]; then
+              failed=0
+              ${ambisynth}/bin/ambisynth-drone-interactive set-dread 0
+          fi
+          sleep 5
+      done
     '';
   };
 }
